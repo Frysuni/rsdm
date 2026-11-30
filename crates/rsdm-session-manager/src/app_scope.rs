@@ -33,7 +33,7 @@ pub(super) fn registered_scope(app: &AppRecord) -> Result<Option<&MigratedScope>
 }
 
 pub(super) async fn refresh(manager: &UserManager, records: &Runtime, mut app: AppRecord) -> Result<AppRecord, SessionError> {
-    if registered_scope(&app)?.is_some() || app.original_process.is_none() { return Ok(app); }
+    if app.adopted() || registered_scope(&app)?.is_some() || app.original_process.is_none() { return Ok(app); }
     let Some(scope) = discover(manager, &app).await? else { return Ok(app); };
     let runtime = records.clone();
     let deadline = manager.deadline.clone();

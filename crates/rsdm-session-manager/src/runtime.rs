@@ -205,7 +205,7 @@ impl Runtime {
     }
 
     fn app_path(&self, unit: &str) -> Result<PathBuf, SessionError> {
-        if !valid_app_unit(unit, &self.generation) {
+        if !valid_app_unit(unit, &self.generation) && !super::app_record::adopted_unit(unit) {
             return Err(SessionError::State("invalid managed application unit".into()));
         }
         Ok(self.path.join("apps").join(format!("{unit}.toml")))

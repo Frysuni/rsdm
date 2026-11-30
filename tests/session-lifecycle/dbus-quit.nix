@@ -1,8 +1,8 @@
 { pkgs, rsdm }:
 
 let
-  app = pkgs.runCommandCC "test-dbus-quit-app" { nativeBuildInputs = [ pkgs.pkg-config ]; buildInputs = [ pkgs.glib ]; } ''
-    cc -Wall -Wextra -Werror ${./dbus-quit-app.c} -o "$out" $(pkg-config --cflags --libs gio-2.0)
+  app = pkgs.runCommandCC "test-dbus-quit-app" { nativeBuildInputs = [ pkgs.pkg-config ]; buildInputs = [ pkgs.gtk4 ]; } ''
+    cc -Wall -Wextra -Werror ${./dbus-quit-app.c} -o "$out" $(pkg-config --cflags --libs gtk4)
   '';
 in import ./graceful-vm.nix {
   inherit pkgs rsdm;
@@ -28,5 +28,19 @@ in import ./graceful-vm.nix {
                 machine.fail("test -e " + runtime + "dbus-" + mode + "-quit")
             machine.succeed(user + "systemctl --user is-active --quiet app-org.rsdm.Test.foreign.service")
             machine.fail("test -e " + runtime + "dbus-foreign-quit")
+
+    with subtest("the visible independent service participates in logout"):
+        visible = "app-org.rsdm.Test.visible.service"
+        display = shlex.quote(values["WAYLAND_DISPLAY"])
+        machine.succeed(user + "systemd-run --user --unit=" + visible + " --setenv=GSK_RENDERER=cairo --setenv=WAYLAND_DISPLAY=" + display + " ${app} visible")
+        machine.wait_for_file(runtime + "dbus-visible-ready")
+        machine.wait_until_succeeds(session + socket + "swaymsg -t get_tree -r | grep 'Independent graphical service'")
+        machine.succeed("timeout 8s " + session + "rsdm session stop")
+        machine.succeed("test -e " + runtime + "dbus-visible-quit")
+        saved = result_for({"unit": visible})
+        assert saved["dispatch"]["method"] == "dbus_quit", saved
+        assert not saved["preparation"]["escalated"], saved
+        machine.succeed(user + "systemctl --user is-active --quiet app-org.rsdm.Test.foreign.service")
+        machine.fail("test -e " + runtime + "dbus-foreign-quit")
   '';
 }

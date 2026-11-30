@@ -29,14 +29,30 @@ pub(super) async fn request(manager: &UserManager, runtime: &Runtime, app: &AppR
     let Some(snapshot) = snapshot else { return Ok(false); };
     let Some(target) = target(manager, snapshot, app).await else { return Ok(false); };
     if control.cancelled() { return Ok(true); }
+    let adopted = if app.adopted() {
+        let records = runtime.clone();
+        Some(crate::runtime::blocking(move || records.session()).await?)
+    } else { None };
 
     let transaction = control.transaction_id.as_deref();
     if !app_dispatch::claim(runtime, app, transaction, Method::DbusQuit, &manager.deadline).await? { return Ok(true); }
     let submitted = AtomicBool::new(false);
-    let result = manager.request(dispatch(manager, snapshot, &target, app, control, &submitted)).await;
+    let result = manager.request(async {
+        if let Some(record) = &adopted
+            && !crate::app_adoption::single_login(record).await?
+        {
+            return Ok(false);
+        }
+        dispatch(manager, snapshot, &target, app, control, &submitted).await
+    }).await;
     let state = dispatch_state(result, submitted.load(Ordering::Relaxed), &app.unit);
     app_dispatch::finish(runtime, app, transaction, Method::DbusQuit, state, &manager.deadline).await?;
     Ok(state != State::NotSent)
+}
+
+pub(super) async fn available(manager: &UserManager, app: &AppRecord, control: &ShutdownControl) -> bool {
+    let Some(snapshot) = control.quit_bus.get_or_init(|| discover(manager)).await else { return false; };
+    target(manager, snapshot, app).await.is_some()
 }
 
 fn dispatch_state(result: zbus::Result<bool>, submitted: bool, unit: &str) -> State {

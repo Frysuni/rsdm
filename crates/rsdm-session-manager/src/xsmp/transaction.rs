@@ -45,7 +45,7 @@ impl Server {
         let records = self.runtime.clone();
         let app_unit = unit.to_string();
         let app = crate::runtime::blocking(move || records.app(&app_unit)).await?;
-        if !app.policy.quit_command.is_empty() || app.policy.method == ShutdownMethod::Term
+        if app.adopted() || !app.policy.quit_command.is_empty() || app.policy.method == ShutdownMethod::Term
             || app_processes(&self.manager, &app).await?.is_empty()
         { return Ok(None); }
 

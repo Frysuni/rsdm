@@ -20,11 +20,25 @@ pub(super) struct AppRecord {
 }
 
 impl AppRecord {
+    pub(super) fn adopted(&self) -> bool { adopted_unit(&self.unit) }
+
     pub(super) fn validate(&self) -> Result<(), super::SessionError> {
         self.policy.validate().map_err(|error| super::SessionError::State(error.into()))?;
         if self.quit_started && self.dispatch.is_none() {
             return Err(super::SessionError::State("application dispatch record is missing".into()));
         }
+        if self.adopted() && (self.original_process.is_none() || self.migrated_scope.is_some()
+            || self.lifetime_process.is_some() || self.policy != ShutdownPolicy::default()
+            || !super::app_ownership::valid_invocation(&self.invocation_id)
+            || self.dispatch.as_ref().is_some_and(|dispatch| dispatch.method != super::app_dispatch::Method::DbusQuit))
+        {
+            return Err(super::SessionError::State("invalid adopted application record".into()));
+        }
         Ok(())
     }
+}
+
+pub(super) fn adopted_unit(unit: &str) -> bool {
+    unit.starts_with("app-") && !unit.starts_with("app-rsdm-") && unit.ends_with(".service")
+        && unit.len() <= 250 && unit.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'@' | b'.'))
 }

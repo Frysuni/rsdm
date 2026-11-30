@@ -42,6 +42,12 @@ pub(super) async fn force_exit(
     let mut force_manager = manager.clone();
     force_manager.deadline = control.hard_deadline.reserving(Duration::from_secs(1))?;
     if app_processes(&force_manager, app).await?.is_empty() { return Ok(AppOutcome::Clean); }
+    if app.adopted() {
+        return Ok(if control.noncancelable.load(Ordering::SeqCst) { AppOutcome::Unknown } else {
+            control.cancelled.store(true, Ordering::SeqCst);
+            AppOutcome::Cancelled
+        });
+    }
 
     let mut escalated = escalate(&force_manager, runtime, app, control, libc::SIGTERM).await?;
     let mut grace_manager = force_manager.clone();

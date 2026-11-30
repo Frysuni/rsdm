@@ -25,6 +25,9 @@ pub(super) async fn prepare_applications(
     if !native_available && matches!(action, "poweroff" | "reboot") {
         manager.actions.guard(manager.deadline.bound(rsdm_system::logind::check(action))).await??;
     }
+    if !native_available && matches!(action, "logout" | "poweroff" | "reboot") {
+        super::app_adoption::discover(manager, runtime, &mut apps, &control).await?;
+    }
     app_stop::prepare_apps(manager, runtime, apps, control).await
 }
 

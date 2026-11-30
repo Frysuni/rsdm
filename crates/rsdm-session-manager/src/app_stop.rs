@@ -179,7 +179,16 @@ async fn begin_preparation(
     }
     // A saved deadline can precede dispatch after a crash. The dispatch claim,
     // rather than the deadline reservation, decides whether an action can run.
-    let quit_unit = if !app.quit_started { request_quit(manager, runtime, &app, control).await? } else { None };
+    let quit_unit = if app.quit_started {
+        None
+    } else if app.adopted() {
+        if !crate::app_dbus_quit::request(manager, runtime, &app, control).await? {
+            return Ok(Preparation::Finished(app, AppOutcome::Unknown));
+        }
+        None
+    } else {
+        request_quit(manager, runtime, &app, control).await?
+    };
     Ok(Preparation::Waiting(app, quit_unit))
 }
 

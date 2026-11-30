@@ -105,6 +105,26 @@ async fn prepare(manager: &UserManager, record: &SessionRecord, app: &AppRecord)
     None
 }
 
+pub(super) async fn graphical_pids(manager: &UserManager, record: &SessionRecord) -> Vec<u32> {
+    for (name, value) in &record.exported_environment {
+        let path = match name.as_str() {
+            "NIRI_SOCKET" | "SWAYSOCK" => Path::new(value).to_path_buf(),
+            "HYPRLAND_INSTANCE_SIGNATURE" => {
+                let Some(path) = super::hyprland::socket_directory(&record.exported_environment, value) else { continue; };
+                path
+            }
+            _ => continue,
+        };
+        if let Ok(Some((_, _, windows))) = connect_endpoint(manager, record, name, &path).await {
+            let mut pids: Vec<_> = windows.iter().filter_map(|window| window.pid.and_then(|pid| u32::try_from(pid).ok())).collect();
+            pids.sort_unstable();
+            pids.dedup();
+            return pids;
+        }
+    }
+    Vec::new()
+}
+
 async fn prepare_endpoint(manager: &UserManager, record: &SessionRecord, app: &AppRecord, name: &str, path: &Path) -> Result<Option<PreparedClose>, SessionError> {
     let Some((connection, events, mut windows)) = connect_endpoint(manager, record, name, path).await? else { return Ok(None); };
     let pids = processes::app_processes(manager, app).await?;

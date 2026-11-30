@@ -253,6 +253,13 @@ pub(super) async fn pin_pending(manager: &UserManager, runtime: &Runtime, unit: 
 }
 
 pub(super) async fn finish(manager: &UserManager, runtime: &Runtime, app: &AppRecord) -> Result<(), SessionError> {
+    if app.adopted() {
+        manager.unref(&app.unit).await?;
+        let runtime = runtime.clone();
+        let app = app.clone();
+        let deadline = manager.deadline.clone();
+        return blocking(move || runtime.remove_app_until(&app, &deadline)).await;
+    }
     let mut app = app.clone();
     if pin_pending(manager, runtime, &app.unit).await? {
         let records = runtime.clone();
