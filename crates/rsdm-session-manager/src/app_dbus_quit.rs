@@ -139,8 +139,11 @@ fn is_quit(enabled: bool, signature: &Signature, state: &[OwnedVariant]) -> bool
 
 async fn dispatch(manager: &UserManager, snapshot: &Snapshot, target: &Target<'_>, app: &AppRecord, control: &ShutdownControl, submitted: &AtomicBool) -> zbus::Result<bool> {
     let connection = &snapshot.connection;
-    let systemd = systemd_proxy(connection).await?;
     let candidate = target.candidate;
+    // The action can change while the durable claim is waiting for its lease.
+    let declaration = tokio::time::timeout(Duration::from_millis(500), declares_quit(connection, candidate)).await;
+    if !matches!(declaration, Ok(Ok(true))) { return Ok(false); }
+    let systemd = systemd_proxy(connection).await?;
     if !crate::app_ownership::current(&systemd, app, target.caller.pid, target.caller.process_handle()).await? { return Ok(false); }
     let dbus = DBusProxy::new(connection).await?;
     if dbus.get_name_owner(candidate.name.inner().clone()).await? != candidate.owner { return Ok(false); }

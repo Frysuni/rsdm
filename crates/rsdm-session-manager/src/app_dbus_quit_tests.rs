@@ -53,12 +53,18 @@ async fn discovery_checks_the_declared_action_on_the_wire() {
             zbus::connection::Builder::unix_stream(server.into_std().unwrap()).server(guid).p2p()
                 .serve_at(path, Actions { signature, enabled }).build(),
         );
-        let _server = server.unwrap();
+        let server = server.unwrap();
+        let client = client.unwrap();
         let candidate = Candidate {
             name: OwnedBusName::try_from("org.example.Editor").unwrap(),
             owner: OwnedUniqueName::try_from(":1.5").unwrap(),
             path: OwnedObjectPath::try_from(path).unwrap(),
         };
-        assert_eq!(declares_quit(&client.unwrap(), &candidate).await.unwrap(), expected);
+        assert_eq!(declares_quit(&client, &candidate).await.unwrap(), expected);
+        if expected {
+            let actions = server.object_server().interface::<_, Actions>(path).await.unwrap();
+            actions.get_mut().await.enabled = false;
+            assert!(!declares_quit(&client, &candidate).await.unwrap());
+        }
     }
 }
