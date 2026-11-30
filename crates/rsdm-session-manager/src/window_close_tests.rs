@@ -82,3 +82,26 @@ async fn unowned_partial_or_unpinned_compositors_cannot_authorize_window_close()
         assert!(!owns_compositor(&fixture.manager, &record, std::process::id()).await.unwrap());
     }
 }
+
+#[test]
+fn a_new_owned_dialog_delays_the_next_close_but_a_foreign_window_does_not() {
+    let previous = Window { id: 1, pid: Some(10) };
+    let next = Window { id: 2, pid: Some(10) };
+    let dialog = Window { id: 3, pid: Some(10) };
+    let foreign = Window { id: 4, pid: Some(20) };
+    let initial = [previous, next];
+    assert!(waiting_for_window(&initial, &initial, &previous, &[10]));
+    assert!(waiting_for_window(&[next, dialog], &initial, &previous, &[10]));
+    assert!(!waiting_for_window(&[next, foreign], &initial, &previous, &[10]));
+}
+
+#[test]
+fn closing_the_leader_waits_for_a_child_whose_window_has_closed() {
+    let leader = Window { id: 1, pid: Some(10) };
+    let child = Window { id: 2, pid: Some(11) };
+    let foreign = Window { id: 3, pid: Some(20) };
+    let initial = [leader, child, foreign];
+    assert!(waiting_for_child(&leader, &initial, Some(10), &[10, 11]));
+    assert!(!waiting_for_child(&leader, &initial, Some(10), &[10]));
+    assert!(!waiting_for_child(&child, &initial, Some(10), &[10, 11]));
+}

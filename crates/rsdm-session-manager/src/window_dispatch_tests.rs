@@ -28,7 +28,9 @@ async fn prepared() -> (PreparedClose, BufReader<tokio::net::UnixStream>, tokio:
     let mut connection = connection;
     let (events, mut windows) = connection.subscribe(subscriber).await.unwrap();
     let process = ProcessHandle::open(std::process::id()).unwrap().unwrap();
-    (PreparedClose { connection, events, window: windows.remove(0), process }, peer, server.await.unwrap(), socket)
+    let window = windows.remove(0);
+    (PreparedClose { connection, events, window, initial: vec![window], remaining: vec![window],
+        owners: HashMap::from([(window.pid.unwrap(), process)]) }, peer, server.await.unwrap(), socket)
 }
 
 async fn occupy(manager: &UserManager) -> (tokio::task::JoinSet<()>, Arc<tokio::sync::Semaphore>) {

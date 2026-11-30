@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::{SessionError, hyprland, kwin, niri, sway};
 
-#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 pub(super) struct Window {
     pub(super) id: u64,
     pub(super) pid: Option<i32>,
@@ -63,13 +63,23 @@ impl Connection {
 }
 
 impl Events {
-    pub(super) fn unchanged(&mut self, connection: &mut Connection, window: &Window) -> Result<bool, SessionError> {
+    pub(super) fn retain_unchanged(&mut self, connection: &mut Connection, windows: &mut Vec<Window>) -> Result<(), SessionError> {
         match self {
-            Self::Niri(events) => events.unchanged(window), Self::Sway(events) => events.unchanged(window), Self::Hyprland(events) => events.unchanged(window),
+            Self::Niri(events) => events.retain_unchanged(windows),
+            Self::Sway(events) => events.retain_unchanged(windows),
+            Self::Hyprland(events) => events.retain_unchanged(windows),
             Self::KWin => match connection {
-                Connection::KWin(connection) => connection.unchanged(window),
+                Connection::KWin(connection) => connection.retain_unchanged(windows),
                 _ => Err(SessionError::State("KWin event transport changed".into())),
             },
         }
     }
+}
+
+pub(super) fn retain_windows(windows: &mut Vec<Window>, keep: impl Fn(&Window) -> Result<bool, SessionError>) -> Result<(), SessionError> {
+    let mut index = 0;
+    while index < windows.len() {
+        if keep(&windows[index])? { index += 1; } else { windows.remove(index); }
+    }
+    Ok(())
 }

@@ -23,9 +23,16 @@ impl EventStream {
         Ok((Self { stream, peer, targets }, windows))
     }
 
-    pub(crate) fn unchanged(&mut self, selected: &Window) -> Result<bool, SessionError> {
-        if !self.peer.alive()? { return Ok(false); }
-        let Some((_, address)) = self.targets.iter().find(|(id, _)| *id == selected.id) else { return Ok(false); };
+    #[cfg(test)]
+    pub(crate) fn unchanged(&mut self, window: &Window) -> Result<bool, SessionError> {
+        let mut windows = vec![*window];
+        self.retain_unchanged(&mut windows)?;
+        Ok(!windows.is_empty())
+    }
+
+    pub(crate) fn retain_unchanged(&mut self, windows: &mut Vec<Window>) -> Result<(), SessionError> {
+        if !self.peer.alive()? { windows.clear(); return Ok(()); }
+        windows.retain(|window| self.targets.iter().any(|(id, _)| *id == window.id));
         let pending = compositor_socket::pending_events(&self.stream, Vec::new())?;
         if !pending.is_empty() && !pending.ends_with(b"\n") { return Err(SessionError::State("incomplete Hyprland event".into())); }
         let events = std::str::from_utf8(&pending).map_err(|error| SessionError::State(format!("invalid Hyprland event: {error}")))?;
@@ -34,10 +41,10 @@ impl EventStream {
             if matches!(kind, "openwindow" | "closewindow") {
                 let changed = data.split(',').next().and_then(parse_hex)
                     .ok_or_else(|| SessionError::State("Hyprland window event has no address".into()))?;
-                if changed == *address { return Ok(false); }
+                windows.retain(|window| !self.targets.iter().any(|(id, address)| *id == window.id && *address == changed));
             }
         }
-        Ok(true)
+        Ok(())
     }
 }
 

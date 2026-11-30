@@ -1,0 +1,43 @@
+{ pkgs, rsdm }:
+
+let
+  app = import ./window-app.nix { inherit pkgs; };
+in import ./graceful-vm.nix {
+  inherit pkgs rsdm;
+  name = "rsdm-session-window-groups";
+  script = ''
+    def wait_for_window(title):
+        command = session + socket + "swaymsg -t get_tree -r | grep -F " + shlex.quote(title)
+        machine.wait_until_succeeds(command)
+
+    machine.succeed(session + "${app} foreign >/tmp/foreign.log 2>&1 &")
+    wait_for_window("foreign 1")
+
+    with subtest("the child's window and process finish before its launcher"):
+        machine.succeed(session + "rsdm app -- ${app} group-parent")
+        wait_for_window("group-parent 0")
+        wait_for_window("group-child 0")
+        app = tomllib.loads(machine.succeed("cat " + directory + "/apps/*.toml"))
+        machine.succeed("timeout 8s " + user + "systemctl --user stop " + app["unit"])
+        saved = result_for(app)
+        assert saved["dispatch"]["method"] == "window_close", saved
+        assert saved["preparation"]["outcome"] == "clean", saved
+        assert machine.succeed("cat " + runtime + "group-close-order").splitlines() == ["group-child", "group-parent"]
+        machine.fail("test -e " + runtime + "parent-closed-before-child-exit")
+        machine.fail("test -e " + runtime + "group-child-term")
+        machine.fail("test -e " + runtime + "group-parent-term")
+
+    with subtest("independent windows of one process are closed in the same preparation"):
+        machine.succeed(session + "rsdm app -- ${app} sequence")
+        wait_for_window("sequence 1")
+        app = tomllib.loads(machine.succeed("cat " + directory + "/apps/*.toml"))
+        machine.succeed("timeout 8s " + user + "systemctl --user stop " + app["unit"])
+        saved = result_for(app)
+        assert saved["dispatch"]["method"] == "window_close", saved
+        assert not saved["preparation"]["escalated"], saved
+        assert machine.succeed("cat " + runtime + "sequence-closes").splitlines() == ["close", "close"]
+
+    wait_for_window("foreign 1")
+    machine.fail("test -e " + runtime + "foreign-closes")
+  '';
+}

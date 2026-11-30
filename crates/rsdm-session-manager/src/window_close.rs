@@ -1,6 +1,6 @@
 //! One owned window close precedes TERM, with durable intent before IPC.
 
-use std::path::Path;
+use std::{collections::HashMap, path::Path, time::Duration};
 
 use super::{SessionError, app_dispatch::{self, Method, State}, app_stop::ShutdownControl, bus::UserManager, window_backend::{Connection, Events, Window},
     processes::{self, ProcessHandle}, runtime::{self, AppRecord, Runtime, SessionRecord}};
@@ -11,7 +11,9 @@ struct PreparedClose {
     connection: Connection,
     events: Events,
     window: Window,
-    process: ProcessHandle,
+    initial: Vec<Window>,
+    remaining: Vec<Window>,
+    owners: HashMap<i32, ProcessHandle>,
 }
 
 pub(super) async fn request(manager: &UserManager, runtime: &Runtime, app: &AppRecord, control: &ShutdownControl) -> Result<bool, SessionError> {
@@ -34,7 +36,50 @@ pub(super) async fn request(manager: &UserManager, runtime: &Runtime, app: &AppR
         Err(error) => { tracing::warn!(%error, unit = app.unit, "window close is unconfirmed; observing the application"); State::Intent }
     };
     app_dispatch::finish(runtime, app, transaction, Method::WindowClose, state, &manager.deadline).await?;
+    if state == State::Sent
+        && let Err(error) = close_remaining(manager, &record, app, &mut prepared, control).await
+    {
+        tracing::debug!(unit = app.unit, %error, "cannot confirm additional windows for close");
+    }
     Ok(state != State::NotSent)
+}
+
+async fn close_remaining(manager: &UserManager, record: &SessionRecord, app: &AppRecord, prepared: &mut PreparedClose, control: &ShutdownControl) -> Result<(), SessionError> {
+    let Some(deadline) = app.deadline_usec else { return Ok(()); };
+    while prepared.remaining.iter().any(|window| *window != prepared.window) {
+        if control.cancelled() || processes::monotonic_usec()? >= deadline { return Ok(()); }
+        let current = manager.request(async { Ok(prepared.connection.windows().await) }).await??;
+        let pids = processes::app_processes(manager, app).await?;
+        if waiting_for_window(&current, &prepared.initial, &prepared.window, &pids) {
+            tokio::time::sleep(manager.deadline.remaining(Duration::from_millis(100))?).await;
+            continue;
+        }
+        prepared.remaining.retain(|window| *window != prepared.window && current.contains(window));
+        let Some(next) = prepared.remaining.first() else { break; };
+        if waiting_for_child(next, &prepared.initial, app.original_process.as_ref().map(|process| process.pid), &pids) {
+            tokio::time::sleep(manager.deadline.remaining(Duration::from_millis(100))?).await;
+            continue;
+        }
+        prepared.window = *next;
+        // The claim for the first close covers this in-memory batch. Recovery
+        // observes a surviving application without sending these requests again.
+        if !dispatch(manager, record, app, prepared, control).await? { return Ok(()); }
+    }
+    Ok(())
+}
+
+fn waiting_for_window(current: &[Window], initial: &[Window], previous: &Window, pids: &[u32]) -> bool {
+    current.contains(previous) || current.iter().any(|window| {
+        window.pid.and_then(|pid| u32::try_from(pid).ok()).is_some_and(|pid| pids.contains(&pid))
+            && !initial.contains(window)
+    })
+}
+
+fn waiting_for_child(next: &Window, initial: &[Window], leader: Option<u32>, pids: &[u32]) -> bool {
+    let Some(leader) = leader else { return false; };
+    if next.pid.and_then(|pid| u32::try_from(pid).ok()) != Some(leader) { return false; }
+    initial.iter().any(|window| window.pid.and_then(|pid| u32::try_from(pid).ok())
+        .is_some_and(|pid| pid != leader && pids.contains(&pid)))
 }
 
 async fn prepare(manager: &UserManager, record: &SessionRecord, app: &AppRecord) -> Option<PreparedClose> {
@@ -65,18 +110,23 @@ async fn prepare_endpoint(manager: &UserManager, record: &SessionRecord, app: &A
     let pids = processes::app_processes(manager, app).await?;
     tracing::debug!(unit = app.unit, endpoint = name, window_count = windows.len(), process_count = pids.len(), "checking application windows");
     connection.order_windows(&mut windows);
-    for window in windows {
-        let Some(pid) = window.pid.and_then(|pid| u32::try_from(pid).ok()).filter(|pid| pids.contains(pid)) else { continue; };
-        // Pin one candidate, rather than every browser cgroup process. The
-        // second window snapshot in dispatch is checked while it stays pinned.
+    let leader = app.original_process.as_ref().map(|process| process.pid);
+    windows.sort_by_key(|window| window.pid.and_then(|pid| u32::try_from(pid).ok()).is_some_and(|pid| Some(pid) == leader));
+    let mut owners = HashMap::new();
+    let mut remaining = Vec::new();
+    for window in &windows {
+        let Some(raw) = window.pid else { continue; };
+        let Ok(pid) = u32::try_from(raw) else { continue; };
+        if !pids.contains(&pid) { continue; }
+        if owners.contains_key(&raw) { remaining.push(*window); continue; }
         let Some(handle) = ProcessHandle::open(pid)? else { continue; };
         if owns_process(manager, app, pid, &handle).await? {
-            tracing::debug!(unit = app.unit, pid, window = window.id, "prepared owned window close");
-            return Ok(Some(PreparedClose { connection, events, window, process: handle }));
+            owners.insert(raw, handle);
+            remaining.push(*window);
         }
-        tracing::debug!(unit = app.unit, pid, window = window.id, "window process ownership could not be verified");
     }
-    Ok(None)
+    let Some(window) = remaining.first().copied() else { return Ok(None); };
+    Ok(Some(PreparedClose { connection, events, window, initial: windows, remaining, owners }))
 }
 
 pub(super) async fn connect_endpoint(manager: &UserManager, record: &SessionRecord, name: &str, path: &Path) -> Result<Option<(Connection, Events, Vec<Window>)>, SessionError> {
@@ -98,8 +148,10 @@ pub(super) async fn connect_endpoint(manager: &UserManager, record: &SessionReco
 }
 
 async fn dispatch(manager: &UserManager, record: &SessionRecord, app: &AppRecord, prepared: &mut PreparedClose, control: &ShutdownControl) -> Result<bool, SessionError> {
-    let PreparedClose { connection, window, process: handle, .. } = prepared;
-    let pid = window.pid.and_then(|pid| u32::try_from(pid).ok()).unwrap_or(0);
+    let PreparedClose { connection, window, owners, .. } = prepared;
+    let Some(raw_pid) = window.pid else { return Ok(false); };
+    let Some(handle) = owners.get(&raw_pid) else { return Ok(false); };
+    let Ok(pid) = u32::try_from(raw_pid) else { return Ok(false); };
     if !owns_compositor(manager, record, connection.pid()).await? || !owns_process(manager, app, pid, handle).await? { return Ok(false); }
     let windows = manager.request(async { Ok(connection.windows().await) }).await??;
     if !windows.contains(window) || !owns_process(manager, app, pid, handle).await? { return Ok(false); }
@@ -107,8 +159,10 @@ async fn dispatch(manager: &UserManager, record: &SessionRecord, app: &AppRecord
 }
 
 async fn close_prepared(manager: &UserManager, record: &SessionRecord, app: &AppRecord, prepared: &mut PreparedClose, control: &ShutdownControl) -> Result<bool, SessionError> {
-    let PreparedClose { connection, events, window, process: handle } = prepared;
-    let pid = window.pid.and_then(|pid| u32::try_from(pid).ok()).unwrap_or(0);
+    let PreparedClose { connection, events, window, remaining, owners, .. } = prepared;
+    let Some(raw_pid) = window.pid else { return Ok(false); };
+    let Some(handle) = owners.get(&raw_pid) else { return Ok(false); };
+    let Ok(pid) = u32::try_from(raw_pid) else { return Ok(false); };
     let bus = manager.connection();
     manager.request(async {
         if !super::window_ownership::current(&bus, record, app, connection.pid(), pid, handle).await? {
@@ -119,14 +173,11 @@ async fn close_prepared(manager: &UserManager, record: &SessionRecord, app: &App
         manager.deadline.remaining(std::time::Duration::MAX)?;
         if control.cancelled() || !handle.alive()? { return Ok(Ok(false)); }
         manager.actions.check().map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
-        match events.unchanged(connection, window) {
-            Ok(true) => {}
-            Ok(false) => {
-                tracing::debug!(unit = app.unit, window = window.id, "window changed before close");
-                return Ok(Ok(false));
-            }
-            Err(error) => { tracing::debug!(%error, "window events cannot authorize close"); return Ok(Ok(false)); }
+        if let Err(error) = events.retain_unchanged(connection, remaining) {
+            tracing::debug!(%error, "window events cannot authorize close");
+            return Ok(Ok(false));
         }
+        if !remaining.contains(window) { return Ok(Ok(false)); }
         Ok(connection.close(window.id).await)
     }).await?
 }

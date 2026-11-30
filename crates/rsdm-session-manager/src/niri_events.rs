@@ -27,19 +27,25 @@ impl EventStream {
         Ok((Self { connection }, windows))
     }
 
+    #[cfg(test)]
     pub(crate) fn unchanged(&mut self, window: &Window) -> Result<bool, SessionError> {
-        if !self.connection.peer.alive()? { return Ok(false); }
+        let mut windows = vec![*window];
+        self.retain_unchanged(&mut windows)?;
+        Ok(!windows.is_empty())
+    }
+
+    pub(crate) fn retain_unchanged(&mut self, windows: &mut Vec<Window>) -> Result<(), SessionError> {
+        if !self.connection.peer.alive()? { windows.clear(); return Ok(()); }
         let events = self.pending_events()?;
-        let mut unchanged = true;
         for frame in events.split_inclusive(|byte| *byte == b'\n') {
             if frame.last() != Some(&b'\n') {
                 return Err(SessionError::State("Niri event is incomplete before close".into()));
             }
             let event = serde_json::from_slice(frame)
                 .map_err(|error| SessionError::State(format!("invalid Niri event: {error}")))?;
-            unchanged &= preserves_window(event, window)?;
+            crate::window_backend::retain_windows(windows, |window| preserves_window(&event, window))?;
         }
-        Ok(unchanged)
+        Ok(())
     }
 
     fn pending_events(&mut self) -> Result<Vec<u8>, SessionError> {
@@ -51,7 +57,7 @@ impl EventStream {
     }
 }
 
-fn preserves_window(event: Value, selected: &Window) -> Result<bool, SessionError> {
+fn preserves_window(event: &Value, selected: &Window) -> Result<bool, SessionError> {
     if !event.is_object() { return Err(SessionError::State("invalid Niri event object".into())); }
     let event_window = |value: Value| serde_json::from_value::<Window>(value)
         .map_err(|error| SessionError::State(format!("invalid Niri window event: {error}")));

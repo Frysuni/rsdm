@@ -13,11 +13,17 @@ impl EventStream {
         Ok(Self { connection })
     }
 
-    pub(crate) fn unchanged(&mut self, selected: &Window) -> Result<bool, SessionError> {
-        if !self.connection.peer.alive()? { return Ok(false); }
+    #[cfg(test)]
+    pub(crate) fn unchanged(&mut self, window: &Window) -> Result<bool, SessionError> {
+        let mut windows = vec![*window];
+        self.retain_unchanged(&mut windows)?;
+        Ok(!windows.is_empty())
+    }
+
+    pub(crate) fn retain_unchanged(&mut self, windows: &mut Vec<Window>) -> Result<(), SessionError> {
+        if !self.connection.peer.alive()? { windows.clear(); return Ok(()); }
         let pending = compositor_socket::pending_events(&self.connection.stream, Vec::new())?;
         let mut frames = pending.as_slice();
-        let mut unchanged = true;
         while !frames.is_empty() {
             let (length, kind) = decode_header(frames)?;
             if kind != 0x80000003 || frames.len() < HEADER_BYTES + length {
@@ -25,14 +31,14 @@ impl EventStream {
             }
             let event = serde_json::from_slice(&frames[HEADER_BYTES..HEADER_BYTES + length])
                 .map_err(|error| SessionError::State(format!("invalid Sway event: {error}")))?;
-            unchanged &= preserves_window(event, selected)?;
+            crate::window_backend::retain_windows(windows, |window| preserves_window(&event, window))?;
             frames = &frames[HEADER_BYTES + length..];
         }
-        Ok(unchanged)
+        Ok(())
     }
 }
 
-fn preserves_window(event: Value, selected: &Window) -> Result<bool, SessionError> {
+fn preserves_window(event: &Value, selected: &Window) -> Result<bool, SessionError> {
     let change = event.get("change").and_then(Value::as_str)
         .ok_or_else(|| SessionError::State("Sway window event has no change type".into()))?;
     let container: Node = serde_json::from_value(event.get("container").cloned().unwrap_or(Value::Null))

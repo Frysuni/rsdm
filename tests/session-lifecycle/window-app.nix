@@ -5,6 +5,7 @@ let
   application = pkgs.writeText "wayland-window-app.py" ''
     import os
     import signal
+    import subprocess
     import sys
     from pathlib import Path
     import gi
@@ -14,6 +15,7 @@ let
     prefix = sys.argv[1]
     directory = Path(os.environ["XDG_RUNTIME_DIR"])
     app = Gtk.Application(application_id="org.rsdm.WindowTest", flags=Gio.ApplicationFlags.NON_UNIQUE)
+    child = None
 
     def close(window):
         with (directory / (prefix + "-closes")).open("a") as marker:
@@ -21,6 +23,19 @@ let
         if prefix == "clean":
             app.quit()
             return False
+        if prefix in ("group-parent", "group-child"):
+            if child is not None and child.poll() is None:
+                (directory / "parent-closed-before-child-exit").touch()
+                return True
+            with (directory / "group-close-order").open("a") as marker:
+                marker.write(prefix + "\n")
+            app.quit()
+            return False
+        if prefix == "sequence":
+            window.destroy()
+            if not app.get_windows():
+                app.quit()
+            return True
         if prefix == "linger":
             window.destroy()
             return True
@@ -31,7 +46,10 @@ let
         return True
 
     def activate(application):
-        for number in range(2):
+        global child
+        if prefix == "group-parent":
+            child = subprocess.Popen([sys.executable, sys.argv[0], "group-child"])
+        for number in range(1 if prefix.startswith("group-") else 2):
             window = Gtk.ApplicationWindow(application=application, title=prefix + " " + str(number))
             window.set_default_size(200, 120)
             window.connect("close-request", close)

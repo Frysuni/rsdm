@@ -43,6 +43,18 @@ async fn closed_replaced_or_missing_targets_are_not_reauthorized_by_later_events
 }
 
 #[tokio::test]
+async fn consuming_an_event_for_one_window_preserves_its_effect_on_the_remaining_batch() {
+    let fixture = Fixture::new();
+    let (mut events, mut peer, mut windows) = subscribe(&fixture).await;
+    let first = windows[0];
+    peer.get_mut().write_all(b"{\"WindowClosed\":{\"id\":7}}\n{\"WindowOpenedOrChanged\":{\"window\":{\"id\":7,\"pid\":null}}}\n").await.unwrap();
+    events.retain_unchanged(&mut windows).unwrap();
+    assert_eq!(windows, [first]);
+    events.retain_unchanged(&mut windows).unwrap();
+    assert_eq!(windows, [first]);
+}
+
+#[tokio::test]
 async fn disconnected_partial_and_invalid_events_cannot_authorize_close() {
     for frame in [b"{\"WindowClosed\":{\"id\":42}}".to_vec(), b"invalid\n".to_vec(), b"null\n".to_vec(), b"{\"WindowClosed\":{}}\n".to_vec()] {
         let fixture = Fixture::new();

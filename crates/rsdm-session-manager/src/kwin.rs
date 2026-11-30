@@ -100,9 +100,21 @@ impl Connection {
     }
 
     pub(super) fn unchanged(&mut self, window: &Window) -> Result<bool, SessionError> {
+        let mut windows = vec![*window];
+        self.retain_unchanged(&mut windows)?;
+        Ok(!windows.is_empty())
+    }
+
+    pub(super) fn retain_unchanged(&mut self, windows: &mut Vec<Window>) -> Result<(), SessionError> {
         let frames = compositor_socket::pending_events(&self.wire.stream, Vec::new())?;
         self.state.pending_events(&frames)?;
-        Ok(self.wire.peer.alive()? && self.state.windows().contains(window))
+        if self.wire.peer.alive()? {
+            let current = self.state.windows();
+            windows.retain(|window| current.contains(window));
+        } else {
+            windows.clear();
+        }
+        Ok(())
     }
 
     pub(super) async fn close(&mut self, id: u64) -> Result<bool, SessionError> {
