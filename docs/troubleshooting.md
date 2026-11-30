@@ -63,8 +63,10 @@ Use [emergency unlock](lock.md#emergency-unlock) only from an authenticated admi
 | inactive / disabled | Start or attach inside the correct graphical login; check enabled policy |
 | starting persists | Compositor readiness; run finalize inside the desktop |
 | partial | Read the capability reasons; external sessions intentionally have limited lifecycle control |
-| App absent from status | Register the first instance through rsdm app; existing processes are not adopted |
+| App absent from status | Run the first instance through `rsdm app` for live tracking. Eligible independent services appear during shutdown preparation |
 | App forced | Use its documented quit method, increase timeout or use cancel where supported |
+| Shutdown waiting for a new window | Look for a confirmation or save dialog in the app |
+| App failed or exited | Check the user journal for the exit status or crash. An `exited` result means the processes are gone and RSDM lacked a reliable exit code |
 | prepared | Native control unavailable or attached lifecycle; exit the original desktop separately |
 | delegated | Check native logout dialog; request acceptance is not final completion |
 | Cancellation rejected | Preparation may already have committed teardown |
