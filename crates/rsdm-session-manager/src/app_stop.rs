@@ -22,8 +22,8 @@ use quit::launch_quit;
 
 #[derive(Default)]
 pub(super) struct ShutdownControl {
-    pub cancelled: AtomicBool,
-    pub noncancelable: AtomicBool,
+    pub cancelled: Arc<AtomicBool>,
+    pub noncancelable: Arc<AtomicBool>,
     pub hard_deadline: Deadline,
     pub recovery: AtomicBool,
     xsmp_units: Mutex<Option<Vec<String>>>,

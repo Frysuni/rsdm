@@ -12,7 +12,7 @@ use crate::{SessionError, app_ownership::unit_proxy, bus::UserManager, composito
 pub(super) struct XServer {
     pub(super) wire: Arc<RustConnection>,
     pub(super) pid: u32,
-    pub(super) peer: ProcessHandle,
+    pub(super) peer: Arc<ProcessHandle>,
     _socket: CloseOnDrop,
 }
 
@@ -45,7 +45,7 @@ pub(super) async fn open(manager: &UserManager, record: &SessionRecord) -> Resul
         } else { RustConnection::connect_to_stream(stream, 0) };
         wire.map_err(x11_error)
     })).await.map_err(x11_error)??;
-    Ok(Some(XServer { wire: Arc::new(wire), pid, peer, _socket: socket }))
+    Ok(Some(XServer { wire: Arc::new(wire), pid, peer: Arc::new(peer), _socket: socket }))
 }
 
 pub(super) async fn current(systemd: &Proxy<'_>, record: &SessionRecord, pid: u32, peer: &ProcessHandle) -> zbus::Result<bool> {

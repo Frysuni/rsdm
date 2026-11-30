@@ -1,11 +1,11 @@
 //! Close verified X clients through ICCCM without disconnecting the X server.
 
-use std::{collections::HashMap, sync::atomic::{AtomicBool, Ordering}, time::Duration};
+use std::{collections::HashMap, sync::{Arc, atomic::{AtomicBool, AtomicU8, Ordering}}, time::Duration};
 
 use x11rb::{connection::Connection as _, protocol::{res, res::ConnectionExt as _, xproto, xproto::ConnectionExt as _},
     rust_connection::RustConnection};
 
-use crate::{SessionError, app_dispatch::{self, Method, State}, app_stop::ShutdownControl, bus::UserManager,
+use crate::{SessionError, action_gate::ActionGate, app_dispatch::{self, Method, State}, app_stop::ShutdownControl, bus::UserManager, deadline::Deadline,
     processes::{self, ProcessHandle}, runtime::{self, AppRecord, Runtime, SessionRecord}, window_backend::Window,
     x11_connection::{self, XServer, x11_error}};
 
@@ -14,6 +14,42 @@ struct Atoms {
     clients: u32,
     protocols: u32,
     delete: u32,
+}
+
+struct SendPermission {
+    actions: ActionGate,
+    deadline: Deadline,
+    cancelled: Arc<AtomicBool>,
+    noncancelable: Arc<AtomicBool>,
+    peer: Arc<ProcessHandle>,
+    target: Arc<ProcessHandle>,
+    slot: Arc<AtomicU8>,
+}
+
+const READY: u8 = 0;
+const SENDING: u8 = 1;
+const CLOSED: u8 = 2;
+
+struct DispatchSlot {
+    state: Arc<AtomicU8>,
+    attempted: Arc<AtomicBool>,
+}
+
+impl Drop for DispatchSlot {
+    fn drop(&mut self) {
+        if self.state.swap(CLOSED, Ordering::AcqRel) == SENDING {
+            self.attempted.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+impl SendPermission {
+    fn allowed(&self) -> Result<bool, SessionError> {
+        self.deadline.remaining(Duration::MAX)?;
+        if self.cancelled.load(Ordering::SeqCst) && !self.noncancelable.load(Ordering::SeqCst) { return Ok(false); }
+        self.actions.check_generation()?;
+        Ok(self.peer.alive()? && self.target.alive()?)
+    }
 }
 
 impl Atoms {
@@ -32,7 +68,7 @@ pub(super) async fn request(manager: &UserManager, runtime: &Runtime, app: &AppR
 
     let transaction = control.transaction_id.as_deref();
     if !app_dispatch::claim(runtime, app, transaction, Method::X11Close, &manager.deadline).await? { return Ok(true); }
-    let attempted = AtomicBool::new(false);
+    let attempted = Arc::new(AtomicBool::new(false));
     let result = batch.close_all(manager, &record, app, control, &attempted).await;
     let state = match result {
         Ok(true) => State::Sent,
@@ -50,7 +86,7 @@ struct Batch {
     server: XServer,
     atoms: Atoms,
     windows: Vec<Window>,
-    owners: HashMap<u32, ProcessHandle>,
+    owners: HashMap<u32, Arc<ProcessHandle>>,
 }
 
 async fn prepare(manager: &UserManager, record: &SessionRecord, app: &AppRecord) -> Result<Option<Batch>, SessionError> {
@@ -68,7 +104,7 @@ async fn prepare(manager: &UserManager, record: &SessionRecord, app: &AppRecord)
     for pid in windows.iter().filter_map(window_pid).filter(|pid| members.contains(pid)) {
         if let std::collections::hash_map::Entry::Vacant(entry) = owners.entry(pid)
             && let Some(handle) = ProcessHandle::open(pid)?
-        { entry.insert(handle); }
+        { entry.insert(Arc::new(handle)); }
     }
     if owners.is_empty() { return Ok(None); }
     let leader = app.original_process.as_ref().map(|process| process.pid);
@@ -77,7 +113,7 @@ async fn prepare(manager: &UserManager, record: &SessionRecord, app: &AppRecord)
 }
 
 impl Batch {
-    async fn close_all(&self, manager: &UserManager, record: &SessionRecord, app: &AppRecord, control: &ShutdownControl, attempted: &AtomicBool) -> Result<bool, SessionError> {
+    async fn close_all(&self, manager: &UserManager, record: &SessionRecord, app: &AppRecord, control: &ShutdownControl, attempted: &Arc<AtomicBool>) -> Result<bool, SessionError> {
         let mut sent = false;
         let mut previous = None;
         for window in self.windows.iter().filter(|window| window_pid(window).is_some_and(|pid| self.owners.contains_key(&pid))) {
@@ -108,7 +144,7 @@ impl Batch {
     }
 
     async fn close(&self, manager: &UserManager, record: &SessionRecord, app: &AppRecord,
-        control: &ShutdownControl, window: &Window, attempted: &AtomicBool) -> Result<bool, SessionError>
+        control: &ShutdownControl, window: &Window, attempted: &Arc<AtomicBool>) -> Result<bool, SessionError>
     {
         let Some(pid) = window_pid(window) else { return Ok(false); };
         let Some(handle) = self.owners.get(&pid) else { return Ok(false); };
@@ -116,20 +152,21 @@ impl Batch {
         let connection = manager.connection();
         let wire = self.server.wire.clone();
         let atoms = self.atoms;
+        let slot = DispatchSlot { state: Arc::new(AtomicU8::new(READY)), attempted: attempted.clone() };
         let result = manager.request(async {
             let systemd = x11_connection::systemd_proxy(&connection).await?;
             if !x11_connection::current(&systemd, record, self.server.pid, &self.server.peer).await?
                 || !crate::app_ownership::current(&systemd, app, pid, handle).await?
             { return Ok(Ok(false)); }
-            manager.actions.check_generation_async().await.map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
-            manager.deadline.remaining(Duration::MAX)?;
-            if control.cancelled() || !handle.alive()? { return Ok(Ok(false)); }
-            manager.actions.check().map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
-            attempted.store(true, Ordering::Relaxed);
-            let result = tokio::time::timeout(Duration::from_secs(1), runtime::blocking(move || delete_window(&wire, &atoms, xid, pid))).await;
+            let permission = SendPermission { actions: manager.actions.clone(), deadline: manager.deadline.clone(),
+                cancelled: control.cancelled.clone(), noncancelable: control.noncancelable.clone(),
+                peer: self.server.peer.clone(), target: handle.clone(), slot: slot.state.clone() };
+            let result = tokio::time::timeout(Duration::from_secs(1),
+                runtime::blocking(move || delete_window(&wire, &atoms, xid, pid, &permission))).await;
             Ok(result.map_err(x11_error).and_then(|result| result))
-        }).await?;
-        result
+        }).await;
+        drop(slot);
+        result?
     }
 }
 
@@ -164,12 +201,37 @@ fn owner(wire: &RustConnection, xid: u32) -> Result<Option<u32>, SessionError> {
     Ok(reply.ids.iter().find_map(|entry| entry.value.first().copied().filter(|_| entry.spec.mask == spec.mask)))
 }
 
-fn delete_window(wire: &RustConnection, atoms: &Atoms, xid: u32, pid: u32) -> Result<bool, SessionError> {
+fn delete_window(wire: &RustConnection, atoms: &Atoms, xid: u32, pid: u32, permission: &SendPermission) -> Result<bool, SessionError> {
     if !mapped_client(wire, xid) || owner(wire, xid)? != Some(pid) || atoms.protocols == 0 || atoms.delete == 0 { return Ok(false); }
     let protocols = wire.get_property(false, xid, atoms.protocols, xproto::AtomEnum::ATOM, 0, 128)
         .map_err(x11_error)?.reply().map_err(x11_error)?;
     if !protocols.value32().is_some_and(|mut protocols| protocols.any(|atom| atom == atoms.delete)) { return Ok(false); }
+    if !permission.allowed()? { return Ok(false); }
     let message = xproto::ClientMessageEvent::new(32, xid, atoms.protocols, [atoms.delete, x11rb::CURRENT_TIME, 0, 0, 0]);
+    if permission.slot.compare_exchange(READY, SENDING, Ordering::AcqRel, Ordering::Acquire).is_err() { return Ok(false); }
     wire.send_event(false, xid, xproto::EventMask::NO_EVENT, message).map_err(x11_error)?.check().map_err(x11_error)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropping_a_queued_x11_write_excludes_a_later_send() {
+        let attempted = Arc::new(AtomicBool::new(false));
+        let state = Arc::new(AtomicU8::new(READY));
+        let slot = DispatchSlot { state: state.clone(), attempted: attempted.clone() };
+        drop(slot);
+        assert!(state.compare_exchange(READY, SENDING, Ordering::AcqRel, Ordering::Acquire).is_err());
+        assert!(!attempted.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn dropping_a_pending_reply_preserves_the_attempt() {
+        let attempted = Arc::new(AtomicBool::new(false));
+        let state = Arc::new(AtomicU8::new(SENDING));
+        drop(DispatchSlot { state, attempted: attempted.clone() });
+        assert!(attempted.load(Ordering::Relaxed));
+    }
 }
