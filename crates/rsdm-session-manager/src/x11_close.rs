@@ -1,0 +1,175 @@
+//! Close verified X clients through ICCCM without disconnecting the X server.
+
+use std::{collections::HashMap, sync::atomic::{AtomicBool, Ordering}, time::Duration};
+
+use x11rb::{connection::Connection as _, protocol::{res, res::ConnectionExt as _, xproto, xproto::ConnectionExt as _},
+    rust_connection::RustConnection};
+
+use crate::{SessionError, app_dispatch::{self, Method, State}, app_stop::ShutdownControl, bus::UserManager,
+    processes::{self, ProcessHandle}, runtime::{self, AppRecord, Runtime, SessionRecord}, window_backend::Window,
+    x11_connection::{self, XServer, x11_error}};
+
+#[derive(Clone, Copy)]
+struct Atoms {
+    clients: u32,
+    protocols: u32,
+    delete: u32,
+}
+
+impl Atoms {
+    fn read(wire: &RustConnection) -> Result<Self, SessionError> {
+        let atom = |name| wire.intern_atom(true, name).map_err(x11_error)?.reply().map(|reply| reply.atom).map_err(x11_error);
+        Ok(Self { clients: atom(b"_NET_CLIENT_LIST")?, protocols: atom(b"WM_PROTOCOLS")?, delete: atom(b"WM_DELETE_WINDOW")? })
+    }
+}
+
+pub(super) async fn request(manager: &UserManager, runtime: &Runtime, app: &AppRecord, control: &ShutdownControl) -> Result<bool, SessionError> {
+    let records = runtime.clone();
+    let record = runtime::blocking(move || records.session()).await?;
+    if record.disabled || control.cancelled() { return Ok(false); }
+    let prepared = tokio::time::timeout(Duration::from_secs(2), prepare(manager, &record, app)).await;
+    let Ok(Ok(Some(batch))) = prepared else { return Ok(false); };
+
+    let transaction = control.transaction_id.as_deref();
+    if !app_dispatch::claim(runtime, app, transaction, Method::X11Close, &manager.deadline).await? { return Ok(true); }
+    let attempted = AtomicBool::new(false);
+    let result = batch.close_all(manager, &record, app, control, &attempted).await;
+    let state = match result {
+        Ok(true) => State::Sent,
+        Err(error) if attempted.load(Ordering::Relaxed) => {
+            tracing::warn!(unit = app.unit, %error, "X11 close delivery is unconfirmed");
+            State::Intent
+        }
+        _ => State::NotSent,
+    };
+    app_dispatch::finish(runtime, app, transaction, Method::X11Close, state, &manager.deadline).await?;
+    Ok(state != State::NotSent)
+}
+
+struct Batch {
+    server: XServer,
+    atoms: Atoms,
+    windows: Vec<Window>,
+    owners: HashMap<u32, ProcessHandle>,
+}
+
+async fn prepare(manager: &UserManager, record: &SessionRecord, app: &AppRecord) -> Result<Option<Batch>, SessionError> {
+    if processes::app_processes(manager, app).await?.is_empty() { return Ok(None); }
+    let Some(server) = x11_connection::open(manager, record).await? else { return Ok(None); };
+    let wire = server.wire.clone();
+    let (atoms, mut windows) = runtime::blocking(move || {
+        let atoms = Atoms::read(&wire)?;
+        let version = wire.res_query_version(1, 2).map_err(x11_error)?.reply().map_err(x11_error)?;
+        if (version.server_major, version.server_minor) < (1, 2) { return Err(x11_error("XRes 1.2 is unavailable")); }
+        Ok((atoms, snapshot(&wire, &atoms)?))
+    }).await?;
+    let members = processes::app_processes(manager, app).await?;
+    let mut owners = HashMap::new();
+    for pid in windows.iter().filter_map(window_pid).filter(|pid| members.contains(pid)) {
+        if let std::collections::hash_map::Entry::Vacant(entry) = owners.entry(pid)
+            && let Some(handle) = ProcessHandle::open(pid)?
+        { entry.insert(handle); }
+    }
+    if owners.is_empty() { return Ok(None); }
+    let leader = app.original_process.as_ref().map(|process| process.pid);
+    windows.sort_by_key(|window| (window_pid(window) == leader, window.id));
+    Ok(Some(Batch { server, atoms, windows, owners }))
+}
+
+impl Batch {
+    async fn close_all(&self, manager: &UserManager, record: &SessionRecord, app: &AppRecord, control: &ShutdownControl, attempted: &AtomicBool) -> Result<bool, SessionError> {
+        let mut sent = false;
+        let mut previous = None;
+        for window in self.windows.iter().filter(|window| window_pid(window).is_some_and(|pid| self.owners.contains_key(&pid))) {
+            if let Some(last) = previous
+                && !self.wait_for_previous(manager, app, control, last, window).await?
+            { break; }
+            if self.close(manager, record, app, control, window, attempted).await? {
+                previous = Some(window);
+                sent = true;
+            }
+        }
+        Ok(sent)
+    }
+
+    async fn wait_for_previous(&self, manager: &UserManager, app: &AppRecord, control: &ShutdownControl, previous: &Window, next: &Window) -> Result<bool, SessionError> {
+        let Some(deadline) = app.deadline_usec else { return Ok(false); };
+        loop {
+            if control.cancelled() || processes::monotonic_usec()? >= deadline { return Ok(false); }
+            let wire = self.server.wire.clone();
+            let atoms = self.atoms;
+            let current = tokio::time::timeout(Duration::from_secs(1), runtime::blocking(move || snapshot(&wire, &atoms))).await.map_err(x11_error)??;
+            let members = processes::app_processes(manager, app).await?;
+            if !crate::window_close::waiting_for_window(&current, &self.windows, previous, &members)
+                && !crate::window_close::waiting_for_child(next, &self.windows, app.original_process.as_ref().map(|process| process.pid), &members)
+            { return Ok(true); }
+            tokio::time::sleep(manager.deadline.remaining(Duration::from_millis(100))?).await;
+        }
+    }
+
+    async fn close(&self, manager: &UserManager, record: &SessionRecord, app: &AppRecord,
+        control: &ShutdownControl, window: &Window, attempted: &AtomicBool) -> Result<bool, SessionError>
+    {
+        let Some(pid) = window_pid(window) else { return Ok(false); };
+        let Some(handle) = self.owners.get(&pid) else { return Ok(false); };
+        let xid = u32::try_from(window.id).map_err(x11_error)?;
+        let connection = manager.connection();
+        let wire = self.server.wire.clone();
+        let atoms = self.atoms;
+        let result = manager.request(async {
+            let systemd = x11_connection::systemd_proxy(&connection).await?;
+            if !x11_connection::current(&systemd, record, self.server.pid, &self.server.peer).await?
+                || !crate::app_ownership::current(&systemd, app, pid, handle).await?
+            { return Ok(Ok(false)); }
+            manager.actions.check_generation_async().await.map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+            manager.deadline.remaining(Duration::MAX)?;
+            if control.cancelled() || !handle.alive()? { return Ok(Ok(false)); }
+            manager.actions.check().map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+            attempted.store(true, Ordering::Relaxed);
+            let result = tokio::time::timeout(Duration::from_secs(1), runtime::blocking(move || delete_window(&wire, &atoms, xid, pid))).await;
+            Ok(result.map_err(x11_error).and_then(|result| result))
+        }).await?;
+        result
+    }
+}
+
+fn snapshot(wire: &RustConnection, atoms: &Atoms) -> Result<Vec<Window>, SessionError> {
+    let root = wire.setup().roots[0].root;
+    let clients = if atoms.clients == 0 { Vec::new() } else {
+        let list = wire.get_property(false, root, atoms.clients, xproto::AtomEnum::WINDOW, 0, 1024)
+            .map_err(x11_error)?.reply().map_err(x11_error)?;
+        list.value32().map_or_else(Vec::new, Iterator::collect)
+    };
+    let clients = if clients.is_empty() { wire.query_tree(root).map_err(x11_error)?.reply().map_err(x11_error)?.children } else { clients };
+    let mut windows = Vec::new();
+    for xid in clients.into_iter().take(1024) {
+        if !mapped_client(wire, xid) { continue; }
+        let Some(pid) = owner(wire, xid)?.and_then(|pid| i32::try_from(pid).ok()) else { continue; };
+        windows.push(Window { id: u64::from(xid), pid: Some(pid) });
+    }
+    Ok(windows)
+}
+
+fn window_pid(window: &Window) -> Option<u32> { window.pid.and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid != 0) }
+
+fn mapped_client(wire: &RustConnection, xid: u32) -> bool {
+    wire.get_window_attributes(xid).ok().and_then(|cookie| cookie.reply().ok()).is_some_and(|attributes|
+        !attributes.override_redirect && attributes.class == xproto::WindowClass::INPUT_OUTPUT
+        && attributes.map_state != xproto::MapState::UNMAPPED)
+}
+
+fn owner(wire: &RustConnection, xid: u32) -> Result<Option<u32>, SessionError> {
+    let spec = res::ClientIdSpec { client: xid, mask: res::ClientIdMask::LOCAL_CLIENT_PID };
+    let reply = wire.res_query_client_ids(&[spec]).map_err(x11_error)?.reply().map_err(x11_error)?;
+    Ok(reply.ids.iter().find_map(|entry| entry.value.first().copied().filter(|_| entry.spec.mask == spec.mask)))
+}
+
+fn delete_window(wire: &RustConnection, atoms: &Atoms, xid: u32, pid: u32) -> Result<bool, SessionError> {
+    if !mapped_client(wire, xid) || owner(wire, xid)? != Some(pid) || atoms.protocols == 0 || atoms.delete == 0 { return Ok(false); }
+    let protocols = wire.get_property(false, xid, atoms.protocols, xproto::AtomEnum::ATOM, 0, 128)
+        .map_err(x11_error)?.reply().map_err(x11_error)?;
+    if !protocols.value32().is_some_and(|mut protocols| protocols.any(|atom| atom == atoms.delete)) { return Ok(false); }
+    let message = xproto::ClientMessageEvent::new(32, xid, atoms.protocols, [atoms.delete, x11rb::CURRENT_TIME, 0, 0, 0]);
+    wire.send_event(false, xid, xproto::EventMask::NO_EVENT, message).map_err(x11_error)?.check().map_err(x11_error)?;
+    Ok(true)
+}

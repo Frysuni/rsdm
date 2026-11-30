@@ -85,6 +85,6 @@ pub(super) fn preparation(app: &AppRecord) -> Option<PreparationStatus> {
 pub(super) fn method(method: Method) -> &'static str {
     match method {
         Method::Command => "command", Method::Xsmp => "xsmp", Method::DbusQuit => "dbus-quit",
-        Method::WindowClose => "window-close", Method::Term => "term",
+        Method::WindowClose => "window-close", Method::X11Close => "x11-close", Method::Term => "term",
     }
 }

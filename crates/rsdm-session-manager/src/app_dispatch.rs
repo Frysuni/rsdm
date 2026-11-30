@@ -6,7 +6,7 @@ use super::{SessionError, deadline::Deadline, runtime::{AppRecord, Runtime, bloc
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Method { Command, Xsmp, DbusQuit, WindowClose, Term }
+pub(super) enum Method { Command, Xsmp, DbusQuit, WindowClose, X11Close, Term }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

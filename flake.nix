@@ -135,6 +135,7 @@
           session-dbus-quit = import ./tests/session-lifecycle/dbus-quit.nix { inherit pkgs rsdm; };
           session-exit-results = import ./tests/session-lifecycle/exit-results.nix { inherit pkgs rsdm; };
           session-window-groups = import ./tests/session-lifecycle/window-groups.nix { inherit pkgs rsdm; };
+          session-xwayland-close = import ./tests/session-lifecycle/xwayland-close.nix { inherit pkgs rsdm; };
           scope-lifetime = import ./tests/session-lifecycle/scope-lifetime.nix { inherit pkgs rsdm; };
           hyprland-windows = import ./tests/session-lifecycle/hyprland.nix { inherit pkgs rsdm; };
           kwin-windows = import ./tests/session-lifecycle/kwin.nix { inherit pkgs rsdm; };

@@ -33,6 +33,7 @@ pub(super) async fn request_quit(manager: &UserManager, runtime: &Runtime, app: 
     if app.policy.method == ShutdownMethod::Auto && !control.cancelled() {
         if crate::app_dbus_quit::request(manager, runtime, app, control).await?
             || crate::window_close::request(manager, runtime, app, control).await?
+            || crate::x11_close::request(manager, runtime, app, control).await?
         {
             return Ok(None);
         }

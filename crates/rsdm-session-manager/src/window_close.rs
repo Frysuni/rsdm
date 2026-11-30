@@ -68,14 +68,14 @@ async fn close_remaining(manager: &UserManager, record: &SessionRecord, app: &Ap
     Ok(())
 }
 
-fn waiting_for_window(current: &[Window], initial: &[Window], previous: &Window, pids: &[u32]) -> bool {
+pub(super) fn waiting_for_window(current: &[Window], initial: &[Window], previous: &Window, pids: &[u32]) -> bool {
     current.contains(previous) || current.iter().any(|window| {
         window.pid.and_then(|pid| u32::try_from(pid).ok()).is_some_and(|pid| pids.contains(&pid))
             && !initial.contains(window)
     })
 }
 
-fn waiting_for_child(next: &Window, initial: &[Window], leader: Option<u32>, pids: &[u32]) -> bool {
+pub(super) fn waiting_for_child(next: &Window, initial: &[Window], leader: Option<u32>, pids: &[u32]) -> bool {
     let Some(leader) = leader else { return false; };
     if next.pid.and_then(|pid| u32::try_from(pid).ok()) != Some(leader) { return false; }
     initial.iter().any(|window| window.pid.and_then(|pid| u32::try_from(pid).ok())

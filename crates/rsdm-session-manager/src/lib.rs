@@ -47,6 +47,8 @@ mod hyprland;
 mod window_backend;
 mod window_close;
 mod window_ownership;
+mod x11_close;
+mod x11_connection;
 mod app_origin;
 mod app_record;
 mod app_lifetime;

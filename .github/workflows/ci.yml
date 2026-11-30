@@ -99,6 +99,10 @@ jobs:
             .#checks.x86_64-linux.browser-windows \
             .#checks.x86_64-linux.flatpak-windows \
             .#checks.x86_64-linux.media-windows \
+            .#checks.x86_64-linux.session-dbus-quit \
+            .#checks.x86_64-linux.session-exit-results \
+            .#checks.x86_64-linux.session-window-groups \
+            .#checks.x86_64-linux.session-xwayland-close \
             .#checks.x86_64-linux.hyprland-windows \
             .#checks.x86_64-linux.kwin-windows \
             .#checks.x86_64-linux.wayfire-discovery \

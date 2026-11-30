@@ -23,6 +23,7 @@ tracing.workspace = true
 zeroize.workspace = true
 zbus = { workspace = true, features = ["p2p"] }
 zbus_macros.workspace = true
+x11rb = { version = "0.13.2", default-features = false, features = ["res"] }
 
 [dev-dependencies]
 zbus = { workspace = true, features = ["p2p"] }
