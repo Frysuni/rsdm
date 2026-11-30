@@ -4,7 +4,7 @@ description: Manage Wayland session startup, registered applications, orderly lo
 
 # Session Manager
 
-Session Manager gives registered applications time to close while the display is still available. It can own an entire graphical session or attach to one started elsewhere. It is enabled by default and requires Linux pidfds, systemd 250+, logind and the user D-Bus.
+Session Manager gives applications time to close while the display is still available. It can own an entire graphical session or attach to one started elsewhere. It is enabled by default and requires Linux pidfds, systemd 250+, logind and the user D-Bus. See [How it works](session-manager/how-it-works.md) for the lifecycle from login to shutdown.
 
 ## Start a session
 
@@ -54,7 +54,7 @@ Use your installed terminal/editor in these examples. The app command returns af
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `--shutdown-timeout <seconds>` | 30 | Positive seconds to wait for exit; must fit systemd's limits |
+| `--shutdown-timeout <seconds>` | 30 | Maximum wait for a graceful exit; must fit systemd's limits |
 | `--on-timeout force\|cancel` | force | Escalate after timeout, or cancel preparation |
 | `--shutdown-method auto\|term\|xsmp` | auto | Pick a method, use SIGTERM, or require admitted XSMP |
 | `--quit-command '<argv>'` | unset | Documented application quit command; requires auto |
@@ -68,11 +68,11 @@ rsdm app --quit-command 'examplectl "quit now"' -- example
 Replace example and examplectl with actual application commands. The helper uses the app's recorded environment and working directory. Arguments are parsed literally without a shell.
 
 ::: details How automatic shutdown chooses a method
-For managed WMs and native niri, auto uses an explicit quit command, an admitted XSMP client, verified window close, then SIGTERM to the main process. Force gives remaining owned processes up to five additional seconds of SIGTERM grace before SIGKILL. Applications prepare in parallel. Explicit xsmp requires an admitted client at shutdown.
+For managed WMs and native niri, auto looks for an explicit quit command, an admitted XSMP client, an enabled D-Bus quit action, verified compositor windows, local X11 windows, then SIGTERM. The default force policy sends fallback SIGTERM to the verified application group. Explicit term and auto with cancel start with the main process. Applications prepare in parallel and the wait ends as soon as the owned processes exit. After a timeout, force gives remaining processes up to five additional seconds of SIGTERM grace before SIGKILL. Explicit xsmp requires an admitted client at shutdown.
 
 GNOME and Plasma normally use their own verified native dialogs for auto applications. Explicit term/quit-command policies run before delegation. Auto with cancel is rejected when verified native control is available, since RSDM cannot enforce cancellation inside native dialogs.
 
-Only registered invocations and verified descendants/scopes are covered. A launcher that forwards to an unrelated existing instance cannot adopt it. No method guarantees that an application saves its data. See [backend details](reference/session-backends.md) and [ownership internals](reference/session-lifecycle.md#registering-applications).
+During coordinated logout or power preparation, RSDM can also request Quit from a verified independent app service with an open window and an authenticated quit action. Use `rsdm app` for full process tracking and a per-launch policy. See [backend details](reference/session-backends.md) and [ownership internals](reference/session-lifecycle.md#registering-applications).
 :::
 
 ## Readiness
@@ -113,7 +113,7 @@ Direct compositor exit, a crash or power loss can remove the display before apps
 :::
 
 ::: details Interactive power monitor
-In a supported terminal, power commands report stages, app methods and elapsed waits, systemd jobs and inhibitors. The stage bar represents observed stages, not an estimated percentage. Ctrl+C stops watching; a dispatched request can continue. A terminal in the graphical session disappears when that session ends. Redirected output uses one-shot reports. Suspend and hibernate do not prepare logout.
+In a supported terminal, power commands report stages, app methods, reasons for waiting where available, elapsed waits, systemd jobs and inhibitors. The stage bar follows observed transitions. Ctrl+C stops watching and a dispatched request can continue. A terminal in the graphical session disappears when that session ends. Redirected output uses one-shot reports. Suspend and hibernate do not prepare logout.
 :::
 
 ## Status and outcomes
@@ -136,7 +136,7 @@ The phase shows startup, running, application preparation or teardown. Capabilit
 | delegated | Native desktop accepted the request; it may still ask for confirmation |
 | cancelled / failed / unknown | Operation cancelled, failed or outcome could not be established |
 
-App preparation results include clean, forced, cancelled and unknown. Clean means no recorded escalation, not a guarantee of data persistence. Check the actual result and native dialog before assuming logout completed.
+App preparation results include `clean` for a verified successful exit, `failed` for a recorded error or unexpected signal, and `exited` when processes are gone and the exit code could not be verified. `forced`, `cancelled` and `unknown` record other outcomes. Saving application data is the application's responsibility.
 
 ## Disable coordination
 

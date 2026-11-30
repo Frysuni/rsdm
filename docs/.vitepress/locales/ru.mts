@@ -62,7 +62,11 @@ export const ru: LocaleConfig<DefaultTheme.Config>[string] = {
           { text: 'DM и Greeter', link: '/ru/display-manager' },
           { text: 'Экран блокировки', link: '/ru/lock' },
           { text: 'Блокировка при бездействии', link: '/ru/idle' },
-          { text: 'Session Manager', link: '/ru/session-manager' },
+          {
+            text: 'Session Manager',
+            link: '/ru/session-manager',
+            items: [{ text: 'Как это работает', link: '/ru/session-manager/how-it-works' }],
+          },
           { text: 'Связки ключей', link: '/ru/keyrings' },
         ],
       },

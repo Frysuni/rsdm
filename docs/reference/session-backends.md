@@ -100,8 +100,8 @@ Owned niri sessions can use authenticated JSON IPC to close registered applicati
 
 ::: details Implementation and constraints
 
-For `auto`, Niri's direct JSON IPC follows quit-command and confirmed XSMP,
-before TERM. `NIRI_SOCKET` is captured by finalize or native niri readiness and
+For `auto`, Niri's direct JSON IPC follows quit-command, confirmed XSMP and
+D-Bus Quit. `NIRI_SOCKET` is captured by finalize or native niri readiness and
 stored with the generation. Bare niri uses the managed provider and can publish
 both endpoints through `rsdm session start -- niri -- rsdm session finalize`.
 The socket's UID and peer pidfd must match the recorded compositor unit's
@@ -115,13 +115,13 @@ in that burst. Disconnects, malformed or incomplete events and oversized bursts
 prevent close. Neither connection waits for application exit. Titles and app
 IDs do not establish ownership.
 
-Only one addressed window receives close. Durable intent prevents another
-close after a lost reply, cancellation or recovery; application exit still
-requires an empty cgroup. Missing PID, unverified compositor ownership or an
-unavailable transport leaves TERM available when no close was dispatched.
-Attached compositors currently use fallback because their lifecycle ownership
-does not establish this Niri proof. Events only validate the selected target;
-they do not establish application exit or trigger additional closes.
+RSDM addresses one verified window at a time. It waits for that window or
+its child process before closing the next appropriate target in the initial
+snapshot. A newly opened app window pauses the sequence. The initial dispatch
+claim prevents the batch from restarting after a lost reply, cancellation or
+recovery. An empty application cgroup establishes process exit. An unavailable
+transport or missing ownership proof leaves the next method available if no
+close was sent. Attached compositors cannot supply this ownership proof.
 
 :::
 
@@ -288,6 +288,28 @@ These checks do not establish hardware rendering, other KWin versions or the ful
 application compatibility matrix.
 
 :::
+
+## D-Bus application Quit
+
+`org.freedesktop.Application` provides action activation, and the running
+application describes its actions through `org.gtk.Actions`. RSDM looks for an
+enabled stateless `quit` action accepting no argument at the application path.
+It resolves the bus name to its unique owner and verifies its UID, broker
+ProcessFD and membership in the exact application invocation. It rechecks the
+owner and action before sending `ActivateAction` with auto-start disabled.
+Apps with no verified action proceed to window handling. This path also works
+when closing the last window would keep the app running in the tray.
+
+## Local X11 close
+
+If compositor window close is unavailable, RSDM can use the current session's
+local XWayland display. It authenticates the Unix socket peer against the
+compositor's recorded invocation and uses its local Xauthority cookie when
+required. XRes 1.2 supplies the owner PID of each window. RSDM verifies that
+owner against the registered application and sends ICCCM `WM_DELETE_WINDOW`
+only to mapped windows advertising it in `WM_PROTOCOLS`. An app ID, claimed
+`_NET_WM_PID` or shared bridge PID cannot establish ownership. Remote X displays
+and displays without the required ownership checks are skipped.
 
 ## XSMP
 

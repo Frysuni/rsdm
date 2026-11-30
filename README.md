@@ -28,7 +28,8 @@ compositor.
   optional user service.
 - Optional uwsm-style systemd `--user` session manager (`rsdm session`,
   `rsdm app`) that exports the Wayland/XDG environment and closes registered
-  applications before the compositor, with XSMP and native DE delegation.
+  applications before the compositor, with XSMP, D-Bus Quit, verified window
+  close and native DE delegation.
 
 [![RSDM screen recording](docs/public/rsdm-preview.gif)](docs/public/rsdm-preview.mp4)
 

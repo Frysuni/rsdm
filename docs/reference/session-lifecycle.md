@@ -48,7 +48,7 @@ only the attached coordinator. Window-close also requires verified backend owner
 
 ## Orderly logout
 
-Shutdown prepares registered apps before ending the verified owned session. Read-only status queries report capabilities, ownership and results.
+Shutdown prepares registered apps and eligible independent graphical services before ending the verified owned session. Read-only status queries report capabilities, ownership and results.
 
 ::: details Implementation and constraints
 
@@ -105,9 +105,13 @@ still rejects dispatch. The app invocation is
 rechecked inside the request slot before starting any quit command.
 
 Preparation results include the application InvocationID, transaction, selected
-method, dispatch state, `clean`/`forced`/`cancelled`/`unknown` result and escalation
-flag. Retired app records remain visible for the current generation. `clean`
-means no escalation was recorded; it does not certify that an app saved its data.
+method, dispatch state, result and escalation flag. Retired app records remain
+visible for the current generation. `clean` requires the matching systemd
+invocation's successful exit result. A terminal error or unexpected signal is
+`failed`. `exited` means the verified processes are gone and a reliable result
+was unavailable, including when a service's lifetime observer outlives its
+original app into another scope. Other outcomes are `forced`, `cancelled` and
+`unknown`. Saving application data is the application's responsibility.
 Escalation records distinguish a saved signal intent from a signal accepted by
 the kernel. `escalated` confirms at least one accepted escalation signal; an
 unconfirmed intent remains `unknown` after recovery.
@@ -131,6 +135,8 @@ Stop closes application admission, drains accepted launches, requests quit in
 parallel and waits for actual application processes to exit. It then stops the
 owned graphical services and compositor. Status shows provider, phase, logind
 identity, generation, XSMP availability and registered application policies.
+During window close, it can report a still-open window, a new window, a child
+process or process exit as the reason for waiting.
 
 An application timeout or `cancel` can cancel preparation while the compositor
 and services are alive. Closed apps are not restarted, and accepted quit requests
@@ -223,9 +229,12 @@ from application ownership, process counts and signals. After hot disable it
 only observes process exit; it neither writes recovery records nor dispatches
 shutdown actions. Its own exit does not mean that application data was saved.
 
-In a managed WM or native niri session, auto chooses an explicit quit command,
-a connected XSMP client, a verified window close, then SIGTERM to the main process. Remaining children
-are tracked through the service cgroup and any authenticated migrated scope. Force timeout gives them up to five
+In a managed WM or native niri session, auto prefers an explicit quit command,
+an admitted XSMP client, an enabled D-Bus quit action, verified compositor
+windows or verified local X11 windows, then SIGTERM. The default auto/force
+fallback sends SIGTERM to the verified application group. Explicit TERM and
+auto/cancel start with the main process. Remaining children are tracked
+through the service cgroup and any authenticated migrated scope. Force timeout gives them up to five
 seconds of SIGTERM grace, then SIGKILL. That grace is additional to the app
 timeout. Apps prepare in parallel, so logout does not wait one full timeout per
 app in sequence. Policies apply to that launch; relaunch an app to change them.
@@ -255,12 +264,21 @@ shutdown includes accepted launches with pending start jobs. Startup launches
 wait up to ten seconds for readiness. Shutdown rejects new launch/finalize
 requests; stale generation tokens fail rather than targeting a later login.
 
-Only `rsdm app` launches enter this registry. Menus, autostart entries and arbitrary UID processes are not automatically wrapped. The CLI attaches to a compatible external graphical session when needed; disabled coordination runs the command directly.
+Only `rsdm app` launches receive a transient RSDM service and a per-launch
+policy. The CLI attaches to a compatible external graphical session when
+needed. Disabled coordination runs the command directly. Launch the first
+instance through `rsdm app` to give it full tracking. Forwarding to an existing
+instance keeps that instance in its original unit.
 
-Launch the first instance through `rsdm app`. A launcher that forwards to an
-already running instance or a separately activated service does not move that
-process into the registered unit. Programs outside that unit are not covered
-by its shutdown policy.
+Generic coordinated shutdown can include eligible independent
+`app-*.service` units. It requires one non-background login for the UID, a
+visible window on a verified compositor whose PID matches the unit's main
+process, `Restart=no`, a pinned invocation and the broker-authenticated D-Bus
+quit action. RSDM holds a reference for observation and rechecks the login before
+dispatch. It never closes these apps' windows or sends them signals. If the
+quit action is no longer available, the service is left alone. If an accepted
+request reaches its timeout, cancellable preparation is cancelled. A system
+shutdown that cannot be cancelled leaves this unit to its original manager.
 
 :::
 
@@ -498,11 +516,9 @@ A cancelled save can start again in a new transaction only when the record
 proves that `Die` was not sent. StatusDetails reports an outstanding `Die` intent
 even when the preceding save was sent.
 
-Application preparation records retain `clean`, `forced`, `cancelled` or
-`unknown`, bound to the transaction and InvocationID. Before escalation, its
-intent is persisted so recovery cannot later report a clean exit. `clean`
-means the invocation exited without escalation; it does not guarantee saved
-data. Completed app records are
+Application preparation results are bound to the transaction and
+InvocationID. Before escalation, its intent is persisted so recovery cannot
+later report a clean exit. Completed app records are
 archived privately under the generation's `results` directory before removal.
 Reaping and cleanup take the result writer's record lease and recheck the
 InvocationID before archival, so stale cleanup cannot remove a replacement

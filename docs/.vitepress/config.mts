@@ -65,7 +65,11 @@ export default defineConfig({
           { text: 'DM and Greeter', link: '/display-manager' },
           { text: 'Lock screen', link: '/lock' },
           { text: 'Idle locking', link: '/idle' },
-          { text: 'Session Manager', link: '/session-manager' },
+          {
+            text: 'Session Manager',
+            link: '/session-manager',
+            items: [{ text: 'How it works', link: '/session-manager/how-it-works' }],
+          },
           { text: 'Keyrings', link: '/keyrings' },
         ],
       },
