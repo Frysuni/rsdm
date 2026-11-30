@@ -31,16 +31,13 @@ pub(super) async fn request_quit(manager: &UserManager, runtime: &Runtime, app: 
         }
     }
     if app.policy.method == ShutdownMethod::Auto {
-        if let Some(app_deadline) = app.deadline_usec {
-            let remaining = Duration::from_micros(app_deadline.saturating_sub(crate::processes::monotonic_usec()?));
-            if !remaining.is_zero()
-                && let Ok(result) = tokio::time::timeout(remaining, request_auto(manager, runtime, app, control)).await
-            {
-                result?;
-            }
-        } else {
-            request_auto(manager, runtime, app, control).await?;
+        // A recovered deadline can expire before it ever claims a request.
+        if let Some(app_deadline) = app.deadline_usec
+            && crate::processes::monotonic_usec()? >= app_deadline
+        {
+            return Ok(None);
         }
+        request_auto(manager, runtime, app, control).await?;
         return Ok(None);
     }
     request_term(manager, runtime, app, control).await?;
