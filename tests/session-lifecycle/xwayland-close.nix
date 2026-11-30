@@ -16,7 +16,7 @@ in pkgs.testers.runNixOSTest {
     users.groups.alice = {};
     services.getty.autologinUser = "alice";
     systemd.packages = [ pkgs.niri ];
-    environment.systemPackages = [ rsdm pkgs.niri pkgs.xwayland-satellite ];
+    environment.systemPackages = [ rsdm pkgs.niri pkgs.xprop pkgs.xwayland-satellite ];
     environment.variables.LIBGL_ALWAYS_SOFTWARE = "1";
     environment.etc."rsdm.toml".text = "";
     environment.etc."xdg/niri/config.kdl".text = ''
@@ -67,6 +67,9 @@ in pkgs.testers.runNixOSTest {
     assert len(owned) == len(foreign) == 2, windows
     assert all(window["pid"] != application["original_process"]["pid"] for window in owned), owned
     assert {window["pid"] for window in owned} == {window["pid"] for window in foreign}, windows
+    owner = str(application["original_process"]["pid"])
+    machine.succeed(session + "xprop -name 'foreign 1' -f _NET_WM_PID 32c -set _NET_WM_PID " + owner)
+    assert machine.succeed(session + "xprop -name 'foreign 1' _NET_WM_PID").strip().endswith("= " + owner)
 
     machine.succeed("timeout 12s " + user + "systemctl --user stop " + application["unit"])
     result = directory + "/results/" + application["unit"] + ".toml"

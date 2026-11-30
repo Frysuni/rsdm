@@ -17,7 +17,7 @@ fn a_service_shared_between_multiple_logins_is_not_adopted() {
     let two = ("two".into(), "user-light".into());
     let manager = ("manager".into(), "manager".into());
     assert!(sole_login(&[one.clone(), manager.clone()], "one"));
-    assert!(!sole_login(&[two.clone()], "one"));
+    assert!(!sole_login(std::slice::from_ref(&two), "one"));
     assert!(!sole_login(&[one, two, manager], "one"));
     assert!(!sole_login(&[], "one"));
 }
