@@ -193,6 +193,21 @@ async fn an_expired_graceful_budget_does_not_send_automatic_term() {
 }
 
 #[tokio::test]
+async fn a_process_already_gone_at_the_timeout_does_not_cancel_logout() {
+    let control = Arc::new(ShutdownControl::default());
+    let mut fixture = Fixture::new(control.clone(), Snapshot::Observe).await;
+    let mut app = fixture.save_app();
+    app.policy.on_timeout = TimeoutAction::Cancel;
+    app.deadline_usec = Some(crate::processes::monotonic_usec().unwrap());
+    fixture.child.kill().unwrap();
+    fixture.child.wait().unwrap();
+
+    let outcome = super::super::wait::await_exit(&fixture.manager, &fixture.runtime, &app, &control).await.unwrap();
+    assert_eq!(outcome, super::super::AppOutcome::Clean);
+    assert!(!control.cancelled());
+}
+
+#[tokio::test]
 async fn force_can_signal_after_cancellation_during_pid_verification() {
     let control = Arc::new(ShutdownControl::default());
     control.noncancelable.store(true, Ordering::SeqCst);

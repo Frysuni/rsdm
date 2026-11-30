@@ -89,13 +89,14 @@ async fn wait_until(
             hard => deadline.min(hard),
         };
         let remaining = effective.saturating_sub(monotonic_usec()?);
-        if remaining == 0 { return Ok(None); }
+        if remaining == 0 && manager.deadline.remaining(Duration::MAX).is_err() { return Ok(None); }
         match app_processes(manager, app).await {
             Ok(processes) if processes.is_empty() => return Ok(Some(AppOutcome::Clean)),
             Ok(_) => {}
             Err(_) if manager.deadline.remaining(Duration::MAX).is_err() => return Ok(None),
             Err(error) => return Err(error),
         }
+        if remaining == 0 { return Ok(None); }
         let sleep = Duration::from_micros(deadline.saturating_sub(monotonic_usec()?)).min(poll_delay);
         if let Ok(sleep) = manager.deadline.remaining(sleep) { tokio::time::sleep(sleep).await; }
         poll_delay = poll_delay.saturating_mul(2).min(Duration::from_millis(250));

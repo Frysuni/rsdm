@@ -66,9 +66,9 @@ async fn service(connection: &Connection, unit: &str, expected: &[u8], phase: Ex
 
     let service = zbus::proxy::Builder::<Proxy<'_>>::new(connection).destination("org.freedesktop.systemd1").path(path)
         .interface("org.freedesktop.systemd1.Service").cache_properties(zbus::proxy::CacheProperties::No).build().await?;
-    let result: String = service.get_property("Result").await?;
     let code: i32 = service.get_property("ExecMainCode").await?;
     let status: i32 = service.get_property("ExecMainStatus").await?;
+    let result: String = service.get_property("Result").await?;
     if unit.get_property::<Vec<u8>>("InvocationID").await? != id {
         return Err(zbus::fdo::Error::Failed("invocation changed while its exit status was read".into()).into());
     }
