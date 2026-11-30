@@ -5,7 +5,7 @@ use std::{collections::HashMap, sync::{Arc, atomic::{AtomicBool, AtomicU8, Order
 use x11rb::{connection::Connection as _, protocol::{res, res::ConnectionExt as _, xproto, xproto::ConnectionExt as _},
     rust_connection::RustConnection};
 
-use crate::{SessionError, action_gate::ActionGate, app_dispatch::{self, Method, State}, app_stop::ShutdownControl, bus::UserManager, deadline::Deadline,
+use crate::{SessionError, action_gate::ActionGate, app_dispatch::{self, Method, State}, app_result::{self, Waiting}, app_stop::ShutdownControl, bus::UserManager, deadline::Deadline,
     processes::{self, ProcessHandle}, runtime::{self, AppRecord, Runtime, SessionRecord}, window_backend::Window,
     x11_connection::{self, XServer, x11_error}};
 
@@ -69,9 +69,9 @@ pub(super) async fn request(manager: &UserManager, runtime: &Runtime, app: &AppR
     let transaction = control.transaction_id.as_deref();
     if !app_dispatch::claim(runtime, app, transaction, Method::X11Close, &manager.deadline).await? { return Ok(true); }
     let attempted = Arc::new(AtomicBool::new(false));
-    let result = batch.close_all(manager, &record, app, control, &attempted).await;
+    let result = batch.close_all(manager, runtime, &record, app, control, &attempted).await;
     let state = match result {
-        Ok(true) => State::Sent,
+        Ok(true) => return Ok(true),
         Err(error) if attempted.load(Ordering::Relaxed) => {
             tracing::warn!(unit = app.unit, %error, "X11 close delivery is unconfirmed");
             State::Intent
@@ -113,33 +113,66 @@ async fn prepare(manager: &UserManager, record: &SessionRecord, app: &AppRecord)
 }
 
 impl Batch {
-    async fn close_all(&self, manager: &UserManager, record: &SessionRecord, app: &AppRecord, control: &ShutdownControl, attempted: &Arc<AtomicBool>) -> Result<bool, SessionError> {
-        let mut sent = false;
+    async fn close_all(&self, manager: &UserManager, runtime: &Runtime, record: &SessionRecord, app: &AppRecord, control: &ShutdownControl, attempted: &Arc<AtomicBool>) -> Result<bool, SessionError> {
         let mut previous = None;
         for window in self.windows.iter().filter(|window| window_pid(window).is_some_and(|pid| self.owners.contains_key(&pid))) {
-            if let Some(last) = previous
-                && !self.wait_for_previous(manager, app, control, last, window).await?
-            { break; }
-            if self.close(manager, record, app, control, window, attempted).await? {
-                previous = Some(window);
-                sent = true;
+            if let Some(last) = previous {
+                match self.wait_for_previous(manager, runtime, app, control, last, Some(window)).await {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(true),
+                    Err(error) => {
+                        tracing::debug!(unit = app.unit, %error, "could not observe an X11 window after close");
+                        return Ok(true);
+                    }
+                }
             }
+            match self.close(manager, record, app, control, window, attempted).await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) if previous.is_some() => {
+                    tracing::debug!(unit = app.unit, %error, "could not confirm the next X11 close");
+                    return Ok(true);
+                }
+                Err(error) => return Err(error),
+            }
+            if previous.is_none() {
+                app_dispatch::finish(runtime, app, control.transaction_id.as_deref(), Method::X11Close, State::Sent, &manager.deadline).await?;
+            }
+            previous = Some(window);
         }
-        Ok(sent)
+        if let Some(last) = previous
+            && let Err(error) = self.wait_for_previous(manager, runtime, app, control, last, None).await
+        {
+            tracing::debug!(unit = app.unit, %error, "could not observe the application after X11 close");
+        }
+        Ok(previous.is_some())
     }
 
-    async fn wait_for_previous(&self, manager: &UserManager, app: &AppRecord, control: &ShutdownControl, previous: &Window, next: &Window) -> Result<bool, SessionError> {
+    async fn wait_for_previous(&self, manager: &UserManager, runtime: &Runtime, app: &AppRecord, control: &ShutdownControl, previous: &Window, next: Option<&Window>) -> Result<bool, SessionError> {
         let Some(deadline) = app.deadline_usec else { return Ok(false); };
+        let mut last_wait = None;
         loop {
             if control.cancelled() || processes::monotonic_usec()? >= deadline { return Ok(false); }
+            let members = processes::app_processes(manager, app).await?;
+            if members.is_empty() { return Ok(false); }
             let wire = self.server.wire.clone();
             let atoms = self.atoms;
             let current = tokio::time::timeout(Duration::from_secs(1), runtime::blocking(move || snapshot(&wire, &atoms))).await.map_err(x11_error)??;
-            let members = processes::app_processes(manager, app).await?;
-            if crate::window_close::window_wait(&current, &self.windows, previous, &members).is_none()
-                && !crate::window_close::waiting_for_child(next, &self.windows, app.original_process.as_ref().map(|process| process.pid), &members)
-            { return Ok(true); }
-            tokio::time::sleep(manager.deadline.remaining(Duration::from_millis(100))?).await;
+            let wait = match crate::window_close::window_wait(&current, &self.windows, previous, &members) {
+                Some(wait) => wait,
+                None => match next {
+                    Some(next) if crate::window_close::waiting_for_child(next, &self.windows, app.original_process.as_ref().map(|process| process.pid), &members)
+                        => Waiting::ChildProcess,
+                    Some(_) => return Ok(true),
+                    None => Waiting::ProcessExit,
+                },
+            };
+            if last_wait != Some(wait) {
+                app_result::wait_for_window_progress(runtime, app, control.transaction_id.as_deref(), wait, &manager.deadline).await?;
+                last_wait = Some(wait);
+            }
+            let poll = Duration::from_micros(deadline.saturating_sub(processes::monotonic_usec()?)).min(Duration::from_millis(100));
+            tokio::time::sleep(manager.deadline.remaining(poll)?).await;
         }
     }
 

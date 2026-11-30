@@ -82,5 +82,20 @@ in pkgs.testers.runNixOSTest {
     machine.fail("test -e " + runtime + "sequence-term")
     machine.fail("test -e " + runtime + "foreign-closes")
     assert {window["id"] for window in json.loads(machine.succeed(niri)) if window["title"].startswith("foreign ")} == {window["id"] for window in foreign}
+
+    with subtest("X11 close is acknowledged while a new dialog is open"):
+        machine.succeed(session + "rsdm app --on-timeout cancel -- ${app} dialog")
+        machine.wait_until_succeeds(niri + " | grep 'dialog 0'")
+        machine.succeed(session + "rsdm session stop >/tmp/rsdm-x11-dialog-stop.log 2>&1 &")
+        machine.wait_until_succeeds(niri + " | grep 'dialog save'")
+        machine.wait_until_succeeds(session + "rsdm session status | grep -F 'waiting for a new window'", timeout=8)
+        status = machine.succeed(session + "rsdm session status")
+        assert "method x11-close, dispatch sent" in status, status
+        machine.succeed(session + "rsdm session cancel")
+        machine.wait_until_succeeds(session + "rsdm session status | grep -F 'cancelled, method x11-close'")
+        assert machine.succeed("cat " + runtime + "dialog-closes").splitlines() == ["close"]
+        machine.fail("test -e " + runtime + "dialog-term")
+        machine.succeed(niri + " | grep 'dialog save'")
+        machine.succeed("touch " + runtime + "dialog-finish")
   '';
 }
