@@ -159,6 +159,26 @@ async fn cancellation_during_cgroup_snapshot_leaves_term_fallback_unsent() {
 }
 
 #[tokio::test]
+async fn automatic_term_reaches_the_owned_group_without_relying_on_main_pid() {
+    let control = Arc::new(ShutdownControl::default());
+    let mut fixture = Fixture::new(control.clone(), Snapshot::Observe).await;
+    // systemd's MainPID can identify a wrapper that is not in this snapshot.
+    fixture.main.store(std::process::id(), Ordering::SeqCst);
+    let mut app = fixture.save_app();
+    app.policy.method = ShutdownMethod::Auto;
+    fixture.runtime.save_app(&app).unwrap();
+    request_term(&fixture.manager, &fixture.runtime, &app, &control).await.unwrap();
+    assert_eq!(fixture.dispatch_state(&app), crate::app_dispatch::State::Sent);
+    let status = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(status) = fixture.child.try_wait().unwrap() { return status; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGTERM));
+}
+
+#[tokio::test]
 async fn force_can_signal_after_cancellation_during_pid_verification() {
     let control = Arc::new(ShutdownControl::default());
     control.noncancelable.store(true, Ordering::SeqCst);

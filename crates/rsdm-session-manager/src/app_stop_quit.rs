@@ -2,11 +2,11 @@
 
 use std::{path::Path, sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
-use rsdm_core::domain::ShutdownMethod;
+use rsdm_core::domain::{ShutdownMethod, TimeoutAction};
 use zbus::Variant;
 
 use super::ShutdownControl;
-use crate::{SessionError, bus::UserManager, processes::{app_processes, terminate_main},
+use crate::{SessionError, bus::UserManager, processes::{app_processes, signal_app, terminate_main},
     runtime::{AppRecord, Runtime}, units::command_properties};
 
 pub(super) async fn request_quit(manager: &UserManager, runtime: &Runtime, app: &AppRecord, control: &ShutdownControl) -> Result<Option<String>, SessionError> {
@@ -30,13 +30,12 @@ pub(super) async fn request_quit(manager: &UserManager, runtime: &Runtime, app: 
             return Err(SessionError::State("this application has no XSMP connection".into()));
         }
     }
-    if app.policy.method == ShutdownMethod::Auto && !control.cancelled() {
-        if crate::app_dbus_quit::request(manager, runtime, app, control).await?
+    if app.policy.method == ShutdownMethod::Auto && !control.cancelled()
+        && (crate::app_dbus_quit::request(manager, runtime, app, control).await?
             || crate::window_close::request(manager, runtime, app, control).await?
-            || crate::x11_close::request(manager, runtime, app, control).await?
-        {
-            return Ok(None);
-        }
+            || crate::x11_close::request(manager, runtime, app, control).await?)
+    {
+        return Ok(None);
     }
     request_term(manager, runtime, app, control).await?;
     Ok(None)
@@ -69,7 +68,11 @@ async fn request_term(manager: &UserManager, runtime: &Runtime, app: &AppRecord,
         return Ok(());
     }
 
-    let sent = terminate_main(manager, app, control).await?;
+    let sent = if app.policy.method == ShutdownMethod::Auto && app.policy.on_timeout == TimeoutAction::Force {
+        signal_app(manager, app, libc::SIGTERM, control).await?
+    } else {
+        terminate_main(manager, app, control).await?
+    };
     let state = if sent { crate::app_dispatch::State::Sent } else { crate::app_dispatch::State::NotSent };
     crate::app_dispatch::finish(runtime, app, transaction, crate::app_dispatch::Method::Term, state, &manager.deadline).await
 }
