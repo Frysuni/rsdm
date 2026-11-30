@@ -132,6 +132,7 @@
           browser-windows = import ./tests/session-lifecycle/browser-windows.nix { inherit pkgs rsdm; };
           flatpak-windows = import ./tests/session-lifecycle/flatpak-windows.nix { inherit pkgs rsdm; };
           media-windows = import ./tests/session-lifecycle/media-windows.nix { inherit pkgs rsdm; };
+          session-dbus-quit = import ./tests/session-lifecycle/dbus-quit.nix { inherit pkgs rsdm; };
           session-exit-results = import ./tests/session-lifecycle/exit-results.nix { inherit pkgs rsdm; };
           scope-lifetime = import ./tests/session-lifecycle/scope-lifetime.nix { inherit pkgs rsdm; };
           hyprland-windows = import ./tests/session-lifecycle/hyprland.nix { inherit pkgs rsdm; };

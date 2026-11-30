@@ -42,6 +42,8 @@ impl Caller {
         Ok(())
     }
 
+    pub(super) fn process_handle(&self) -> &ProcessHandle { &self.handle }
+
     pub(super) async fn belongs_to_login(&self, connection: &Connection, identity: &SessionIdentity) -> Result<bool, SessionError> {
         let manager = zbus::Proxy::new(connection, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await?;
         match super::identity::login_session_for_process(&manager, self.pid, identity.uid).await {

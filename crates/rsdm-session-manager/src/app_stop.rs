@@ -27,6 +27,7 @@ pub(super) struct ShutdownControl {
     pub hard_deadline: Deadline,
     pub recovery: AtomicBool,
     xsmp_units: Mutex<Option<Vec<String>>>,
+    pub(super) quit_bus: tokio::sync::OnceCell<Option<crate::app_dbus_quit::Snapshot>>,
     pub(super) transaction_id: Option<String>,
 }
 

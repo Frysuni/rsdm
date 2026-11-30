@@ -30,10 +30,12 @@ pub(super) async fn request_quit(manager: &UserManager, runtime: &Runtime, app: 
             return Err(SessionError::State("this application has no XSMP connection".into()));
         }
     }
-    if app.policy.method == ShutdownMethod::Auto && !control.cancelled()
-        && crate::window_close::request(manager, runtime, app, control).await?
-    {
-        return Ok(None);
+    if app.policy.method == ShutdownMethod::Auto && !control.cancelled() {
+        if crate::app_dbus_quit::request(manager, runtime, app, control).await?
+            || crate::window_close::request(manager, runtime, app, control).await?
+        {
+            return Ok(None);
+        }
     }
     request_term(manager, runtime, app, control).await?;
     Ok(None)
