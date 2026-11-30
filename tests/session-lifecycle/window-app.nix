@@ -49,7 +49,7 @@ let
         global child
         if prefix == "group-parent":
             child = subprocess.Popen([sys.executable, sys.argv[0], "group-child"])
-        for number in range(1 if prefix.startswith("group-") else 2):
+        for number in range(1 if prefix.startswith("group-") or prefix == "dialog" else 2):
             window = Gtk.ApplicationWindow(application=application, title=prefix + " " + str(number))
             window.set_default_size(200, 120)
             window.connect("close-request", close)

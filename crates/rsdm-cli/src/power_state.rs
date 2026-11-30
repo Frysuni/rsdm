@@ -62,7 +62,9 @@ impl Progress {
             let app = self.apps.entry(unit).or_insert(App { method: method.clone(), methods_used: Vec::new(), timeout, state: state.clone(), waiting: None, ended: None });
             app.method = method;
             app.state = state;
-            if app.state == "quitting" { app.waiting.get_or_insert_with(Instant::now); }
+            if app.state == "quitting" || app.state.starts_with("waiting for ") {
+                app.waiting.get_or_insert_with(Instant::now);
+            }
         }
 
         for prepared in details.preparations {

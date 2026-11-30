@@ -136,7 +136,7 @@ impl Batch {
             let atoms = self.atoms;
             let current = tokio::time::timeout(Duration::from_secs(1), runtime::blocking(move || snapshot(&wire, &atoms))).await.map_err(x11_error)??;
             let members = processes::app_processes(manager, app).await?;
-            if !crate::window_close::waiting_for_window(&current, &self.windows, previous, &members)
+            if crate::window_close::window_wait(&current, &self.windows, previous, &members).is_none()
                 && !crate::window_close::waiting_for_child(next, &self.windows, app.original_process.as_ref().map(|process| process.pid), &members)
             { return Ok(true); }
             tokio::time::sleep(manager.deadline.remaining(Duration::from_millis(100))?).await;

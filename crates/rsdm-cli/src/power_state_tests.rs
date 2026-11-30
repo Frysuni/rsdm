@@ -66,6 +66,20 @@ fn exit_without_a_confirmed_success_finishes_the_wait_and_keeps_the_result() {
 }
 
 #[test]
+fn an_open_dialog_explains_the_wait_without_restarting_its_timer() {
+    let mut progress = Progress::new();
+    let mut snapshot = details(Vec::new());
+    snapshot.status.apps[0].3 = "waiting for a new window".into();
+    progress.initialize(snapshot.clone());
+    let since = progress.apps["editor.service"].waiting;
+    assert!(since.is_some());
+    snapshot.status.apps[0].3 = "waiting for process exit".into();
+    progress.session(snapshot);
+    assert_eq!(progress.apps["editor.service"].waiting, since);
+    assert_eq!(progress.apps["editor.service"].state, "waiting for process exit");
+}
+
+#[test]
 fn job_ids_and_departures_are_tracked_without_equating_departure_with_success() {
     let mut progress = Progress::new();
     let job = Job { id: 1, unit: "slow.service".into(), kind: "stop".into(), state: "running".into() };

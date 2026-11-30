@@ -14,11 +14,13 @@ impl Coordinator {
         let apps = blocking(move || runtime.apps()).await?;
         let mut status = self.status_summary();
         status.apps = apps.iter().map(|app| {
-            let method = if !app.policy.quit_command.is_empty() { "command".into() }
+            let method = if let Some(dispatch) = app.dispatch.as_ref().filter(|dispatch| dispatch.invocation_id == app.invocation_id) {
+                    status::method(dispatch.method).into()
+                } else if !app.policy.quit_command.is_empty() { "command".into() }
                 else if app.policy.method != ShutdownMethod::Auto { app.policy.method.to_string() }
                 else if self.provider.native_desktop() { "native".into() }
                 else if self.xsmp.connected.contains(&app.unit) { "xsmp".into() }
-                else { "term".into() };
+                else { "auto".into() };
             (app.unit.clone(), method, app.policy.timeout_secs, app_state(app).into())
         }).collect();
         Ok(status)
@@ -70,7 +72,18 @@ async fn snapshot(manager: &UserManager, runtime: Runtime, record: SessionRecord
     Ok(details)
 }
 
-fn app_state(app: &AppRecord) -> &'static str { if app.quit_started { "quitting" } else { "registered" } }
+fn app_state(app: &AppRecord) -> &'static str {
+    use crate::app_result::Waiting;
+
+    if !app.quit_started { return "registered"; }
+    match app.preparation.as_ref().and_then(|preparation| preparation.waiting) {
+        Some(Waiting::Window) => "waiting for window to close",
+        Some(Waiting::NewWindow) => "waiting for a new window",
+        Some(Waiting::ChildProcess) => "waiting for child process",
+        Some(Waiting::ProcessExit) => "waiting for process exit",
+        None => "quitting",
+    }
+}
 
 pub(super) async fn lifecycle_capabilities(manager: &UserManager, record: &SessionRecord) -> (Capability, Capability) {
     let native = native_logout(manager, record).await;
@@ -82,9 +95,10 @@ fn base_details(status: SessionStatus, record: &SessionRecord, native: Capabilit
     let attached = record.provider == "partial";
     let partial = lifecycle.state != "available";
     let mut capabilities = vec![
-        Capability::new("app-registration", "available", "Only explicitly registered application units are managed."),
+        Capability::new("app-registration", "available", "RSDM tracks applications launched with rsdm app."),
         Capability::new("quit-command", "available", "Application-specific quit commands use the registered invocation's environment."),
-        Capability::new("process-observation", "available", "Completion is observed through the unit and its cgroup."),
+        Capability::new("dbus-quit", "available", "An authenticated application may declare its own enabled quit action."),
+        Capability::new("process-observation", "available", "Completion is observed through the unit and its cgroup. A successful exit requires a matching exit result."),
         Capability::new("term-kill", "available", "Signals require current invocation, cgroup and pinned process ownership."),
     ];
     capabilities.push(if status.xsmp_available {

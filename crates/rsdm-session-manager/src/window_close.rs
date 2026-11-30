@@ -1,8 +1,8 @@
-//! One owned window close precedes TERM, with durable intent before IPC.
+//! Close owned windows in order, with durable intent before IPC.
 
 use std::{collections::HashMap, path::Path, time::Duration};
 
-use super::{SessionError, app_dispatch::{self, Method, State}, app_stop::ShutdownControl, bus::UserManager, window_backend::{Connection, Events, Window},
+use super::{SessionError, app_dispatch::{self, Method, State}, app_result::{self, Waiting}, app_stop::ShutdownControl, bus::UserManager, window_backend::{Connection, Events, Window},
     processes::{self, ProcessHandle}, runtime::{self, AppRecord, Runtime, SessionRecord}};
 
 const SERVICE: &str = "org.freedesktop.systemd1.Service";
@@ -37,42 +37,55 @@ pub(super) async fn request(manager: &UserManager, runtime: &Runtime, app: &AppR
     };
     app_dispatch::finish(runtime, app, transaction, Method::WindowClose, state, &manager.deadline).await?;
     if state == State::Sent
-        && let Err(error) = close_remaining(manager, &record, app, &mut prepared, control).await
+        && let Err(error) = close_remaining(manager, runtime, &record, app, &mut prepared, control).await
     {
         tracing::debug!(unit = app.unit, %error, "cannot confirm additional windows for close");
     }
     Ok(state != State::NotSent)
 }
 
-async fn close_remaining(manager: &UserManager, record: &SessionRecord, app: &AppRecord, prepared: &mut PreparedClose, control: &ShutdownControl) -> Result<(), SessionError> {
+async fn close_remaining(manager: &UserManager, runtime: &Runtime, record: &SessionRecord, app: &AppRecord, prepared: &mut PreparedClose, control: &ShutdownControl) -> Result<(), SessionError> {
     let Some(deadline) = app.deadline_usec else { return Ok(()); };
-    while prepared.remaining.iter().any(|window| *window != prepared.window) {
+    let mut last_wait = None;
+    loop {
         if control.cancelled() || processes::monotonic_usec()? >= deadline { return Ok(()); }
-        let current = manager.request(async { Ok(prepared.connection.windows().await) }).await??;
         let pids = processes::app_processes(manager, app).await?;
-        if waiting_for_window(&current, &prepared.initial, &prepared.window, &pids) {
-            tokio::time::sleep(manager.deadline.remaining(Duration::from_millis(100))?).await;
-            continue;
+        if pids.is_empty() { return Ok(()); }
+        let current = manager.request(async { Ok(prepared.connection.windows().await) }).await??;
+        let wait = match window_wait(&current, &prepared.initial, &prepared.window, &pids) {
+            Some(wait) => wait,
+            None => {
+                prepared.remaining.retain(|window| *window != prepared.window && current.contains(window));
+                match prepared.remaining.first().copied() {
+                    None => Waiting::ProcessExit,
+                    Some(next) if waiting_for_child(&next, &prepared.initial, app.original_process.as_ref().map(|process| process.pid), &pids)
+                        => Waiting::ChildProcess,
+                    Some(next) => {
+                        prepared.window = next;
+                        // The initial claim covers the in-memory batch. Recovery never replays it.
+                        if !dispatch(manager, record, app, prepared, control).await? { return Ok(()); }
+                        continue;
+                    }
+                }
+            }
+        };
+        if last_wait != Some(wait) {
+            app_result::wait_for_window_progress(runtime, app, control.transaction_id.as_deref(), wait, &manager.deadline).await?;
+            last_wait = Some(wait);
         }
-        prepared.remaining.retain(|window| *window != prepared.window && current.contains(window));
-        let Some(next) = prepared.remaining.first() else { break; };
-        if waiting_for_child(next, &prepared.initial, app.original_process.as_ref().map(|process| process.pid), &pids) {
-            tokio::time::sleep(manager.deadline.remaining(Duration::from_millis(100))?).await;
-            continue;
-        }
-        prepared.window = *next;
-        // The claim for the first close covers this in-memory batch. Recovery
-        // observes a surviving application without sending these requests again.
-        if !dispatch(manager, record, app, prepared, control).await? { return Ok(()); }
+        let poll = Duration::from_micros(deadline.saturating_sub(processes::monotonic_usec()?)).min(Duration::from_millis(100));
+        tokio::time::sleep(manager.deadline.remaining(poll)?).await;
     }
-    Ok(())
 }
 
-pub(super) fn waiting_for_window(current: &[Window], initial: &[Window], previous: &Window, pids: &[u32]) -> bool {
-    current.contains(previous) || current.iter().any(|window| {
+pub(super) fn window_wait(current: &[Window], initial: &[Window], previous: &Window, pids: &[u32]) -> Option<Waiting> {
+    if current.iter().any(|window| {
         window.pid.and_then(|pid| u32::try_from(pid).ok()).is_some_and(|pid| pids.contains(&pid))
             && !initial.contains(window)
-    })
+    }) {
+        return Some(Waiting::NewWindow);
+    }
+    current.contains(previous).then_some(Waiting::Window)
 }
 
 pub(super) fn waiting_for_child(next: &Window, initial: &[Window], leader: Option<u32>, pids: &[u32]) -> bool {

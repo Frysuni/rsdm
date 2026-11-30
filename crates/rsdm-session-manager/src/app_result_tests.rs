@@ -88,6 +88,29 @@ async fn stale_completions_cannot_replace_a_new_transaction_or_invocation() {
 }
 
 #[tokio::test]
+async fn a_window_wait_belongs_to_the_current_unfinished_preparation() {
+    let fixture = Fixture::new();
+    let deadline = Deadline::default();
+    let runtime = &fixture.runtime;
+    let app = &fixture.app;
+    let waiting = || runtime.app(&app.unit).unwrap().preparation.unwrap().waiting;
+
+    assert!(crate::app_dispatch::claim(runtime, app, Some("tx"), crate::app_dispatch::Method::WindowClose, &deadline).await.unwrap());
+    wait_for_window_progress(runtime, app, Some("stale"), Waiting::NewWindow, &deadline).await.unwrap();
+    assert_eq!(waiting(), None);
+    wait_for_window_progress(runtime, app, Some("tx"), Waiting::Window, &deadline).await.unwrap();
+    assert_eq!(waiting(), Some(Waiting::Window));
+    begin(runtime, app, Some("tx"), &deadline).await.unwrap();
+    assert_eq!(waiting(), Some(Waiting::Window));
+    wait_for_window_progress(runtime, app, Some("tx"), Waiting::NewWindow, &deadline).await.unwrap();
+    assert_eq!(waiting(), Some(Waiting::NewWindow));
+
+    finish(runtime, app, Some("tx"), Outcome::Cancelled, &deadline).await.unwrap();
+    wait_for_window_progress(runtime, app, Some("tx"), Waiting::ProcessExit, &deadline).await.unwrap();
+    assert_eq!(waiting(), None);
+}
+
+#[tokio::test]
 async fn retirement_waits_for_a_result_writer_and_archives_its_final_update() {
     let fixture = Fixture::new();
     let deadline = Deadline::default();

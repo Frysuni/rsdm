@@ -38,6 +38,19 @@ in import ./graceful-vm.nix {
         assert not saved["preparation"]["escalated"], saved
         assert machine.succeed("cat " + runtime + "sequence-closes").splitlines() == ["close", "close"]
 
+    with subtest("a single window can open a dialog and stop waits for the user"):
+        machine.succeed(session + "rsdm app --on-timeout cancel -- ${app} dialog")
+        wait_for_window("dialog 0")
+        machine.succeed(session + "rsdm session stop >/tmp/rsdm-dialog-stop.log 2>&1 &")
+        wait_for_window("dialog save")
+        machine.wait_until_succeeds(session + "rsdm session status | grep -F 'waiting for a new window'", timeout=8)
+        machine.succeed(session + "rsdm session cancel")
+        machine.wait_until_succeeds(session + "rsdm session status | grep -F 'cancelled, method window-close'")
+        assert machine.succeed("cat " + runtime + "dialog-closes").splitlines() == ["close"]
+        machine.fail("test -e " + runtime + "dialog-term")
+        wait_for_window("dialog save")
+        machine.succeed("touch " + runtime + "dialog-finish")
+
     wait_for_window("foreign 1")
     machine.fail("test -e " + runtime + "foreign-closes")
   '';
