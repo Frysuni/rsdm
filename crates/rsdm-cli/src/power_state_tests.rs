@@ -80,6 +80,28 @@ fn an_open_dialog_explains_the_wait_without_restarting_its_timer() {
 }
 
 #[test]
+fn a_new_result_from_an_app_that_finished_between_samples_is_visible() {
+    let mut progress = Progress::new();
+    let old = preparation("old", "clean");
+    let mut snapshot = details(vec![old.clone()]);
+    snapshot.status.apps.clear();
+    progress.initialize(snapshot.clone());
+    assert!(progress.apps.is_empty());
+    assert_eq!(progress.stage(), 0);
+
+    let mut adopted = preparation("current", "clean");
+    adopted.unit = "app-org.example.Editor.service".into();
+    adopted.method = "dbus-quit".into();
+    snapshot.preparations.push(adopted);
+    progress.session(snapshot);
+    assert!(!progress.apps.contains_key(&old.unit));
+    let app = &progress.apps["app-org.example.Editor.service"];
+    assert!(app.finished());
+    assert_eq!(app.methods_used, ["dbus-quit"]);
+    assert!(app.timeout.is_none() && app.waiting.is_none());
+}
+
+#[test]
 fn job_ids_and_departures_are_tracked_without_equating_departure_with_success() {
     let mut progress = Progress::new();
     let job = Job { id: 1, unit: "slow.service".into(), kind: "stop".into(), state: "running".into() };

@@ -8,7 +8,7 @@ use rsdm_system::shutdown::{Job, LogindStatus};
 pub(super) struct App {
     pub method: String,
     pub methods_used: Vec<String>,
-    pub timeout: u64,
+    pub timeout: Option<u64>,
     pub state: String,
     pub waiting: Option<Instant>,
     pub ended: Option<Instant>,
@@ -59,8 +59,12 @@ impl Progress {
         }
 
         for (unit, method, timeout, state) in details.status.apps {
-            let app = self.apps.entry(unit).or_insert(App { method: method.clone(), methods_used: Vec::new(), timeout, state: state.clone(), waiting: None, ended: None });
+            let app = self.apps.entry(unit).or_insert(App {
+                method: method.clone(), methods_used: Vec::new(), timeout: Some(timeout),
+                state: state.clone(), waiting: None, ended: None,
+            });
             app.method = method;
+            app.timeout = Some(timeout);
             app.state = state;
             if app.state == "quitting" || app.state.starts_with("waiting for ") {
                 app.waiting.get_or_insert_with(Instant::now);
@@ -72,13 +76,16 @@ impl Progress {
                 && old.transaction_id == prepared.transaction_id && old.result == prepared.result
                 && old.dispatch_state == prepared.dispatch_state && old.escalated == prepared.escalated);
             if old { continue; }
-            if let Some(app) = self.apps.get_mut(&prepared.unit) {
-                app.method = prepared.method;
-                if prepared.escalated { app.method.push_str(" + forced termination"); }
-                if app.method != "unknown" && !app.methods_used.contains(&app.method) { app.methods_used.push(app.method.clone()); }
-                if prepared.result != "unknown" { app.state = prepared.result; }
-                if app.finished() || app.state == "cancelled" { app.ended.get_or_insert_with(Instant::now); }
-            }
+            if prepared.result == "unknown" && !self.apps.contains_key(&prepared.unit) { continue; }
+            let app = self.apps.entry(prepared.unit).or_insert_with(|| App {
+                method: String::new(), methods_used: Vec::new(), timeout: None,
+                state: String::new(), waiting: None, ended: None,
+            });
+            app.method = prepared.method;
+            if prepared.escalated { app.method.push_str(" + forced termination"); }
+            if app.method != "unknown" && !app.methods_used.contains(&app.method) { app.methods_used.push(app.method.clone()); }
+            if prepared.result != "unknown" { app.state = prepared.result; }
+            if app.finished() || app.state == "cancelled" { app.ended.get_or_insert_with(Instant::now); }
         }
 
         self.session_error = None;
@@ -119,7 +126,7 @@ impl Progress {
 
     pub fn stage(&self) -> usize {
         if self.observed_shutdown { 2 }
-        else if self.outcome.is_some() || self.phase == "stopping_session" || self.apps.is_empty() { 1 }
+        else if self.outcome.is_some() || matches!(self.phase.as_str(), "stopping_session" | "closed" | "inactive" | "disabled") { 1 }
         else { 0 }
     }
 }

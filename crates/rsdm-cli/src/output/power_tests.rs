@@ -44,3 +44,16 @@ fn animation_changes_without_another_diagnostic_snapshot() {
     progress.started -= Duration::from_millis(100);
     assert_ne!(before, view(&progress, 80, 24));
 }
+
+#[test]
+fn a_result_observed_after_exit_has_no_invented_wait_or_timeout() {
+    let mut progress = Progress::new();
+    progress.apps.insert("app-example.service".into(), crate::power_state::App {
+        method: "dbus-quit".into(), methods_used: vec!["dbus-quit".into()],
+        timeout: None, state: "clean".into(), waiting: None, ended: Some(Instant::now()),
+    });
+    let text = view(&progress, 100, 24);
+    assert!(text.contains("clean app-example.service · dbus-quit"), "{text}");
+    assert!(!text.contains("observed 0s"));
+    assert!(!text.contains("timeout"));
+}

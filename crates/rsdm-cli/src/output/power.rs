@@ -143,16 +143,20 @@ fn application_rows(progress: &Progress, rows: &mut Vec<Line<'static>>) {
             "exited" | "forced" => ("·", WARNING),
             _ => (spinner(progress), state_color(&app.state)),
         };
-        let until = app.ended.unwrap_or_else(Instant::now);
-        let elapsed = app.waiting.map_or(0, |since| until.duration_since(since).as_secs());
         let methods = if app.methods_used.is_empty() { format!("policy {}", app.method) } else { app.methods_used.join(" → ") };
+        let mut details = format!(" · {}", safe_text(&methods));
+        if let Some(since) = app.waiting {
+            let until = app.ended.unwrap_or_else(Instant::now);
+            details.push_str(&format!(" · observed {}s", until.duration_since(since).as_secs()));
+        }
+        if let Some(timeout) = app.timeout { details.push_str(&format!(" · timeout {timeout}s")); }
         rows.push(Line::from(vec![
             Span::styled(format!("{symbol} {} ", safe_text(&app.state)), Style::new().fg(color)),
             Span::raw(safe_text(unit)),
-            Span::styled(format!(" · {} · observed {elapsed}s · timeout {}s", safe_text(&methods), app.timeout), Style::new().fg(MUTED)),
+            Span::styled(details, Style::new().fg(MUTED)),
         ]));
     }
-    if progress.apps.is_empty() { rows.push(Line::raw("No registered application work reported")); }
+    if progress.apps.is_empty() { rows.push(Line::raw("No application work reported")); }
 }
 
 fn system_rows(progress: &Progress, rows: &mut Vec<Line<'static>>) {

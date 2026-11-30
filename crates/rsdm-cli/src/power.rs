@@ -85,7 +85,7 @@ async fn watch(
                     }
                 }
                 progress.system(snapshot.jobs, snapshot.logind);
-                sampling = Box::pin(sample(cfg, coordinated && initialized && outcome.is_none(), Duration::from_secs(1)));
+                sampling = Box::pin(sample(cfg, coordinated && initialized && !progress.observed_shutdown, Duration::from_secs(1)));
             }
             _ = tick.tick() => {
                 if screen.draw(action, progress).is_err() {
