@@ -26,7 +26,7 @@ RSDM verifies the kernel process handle, systemd invocation and cgroup. Window t
 
 ## How applications close
 
-For a generic `auto` launch, RSDM uses the first available method in this order:
+For a generic `auto` launch, RSDM uses the first available method in the table.
 
 | Order | Request |
 | --- | --- |
@@ -59,7 +59,7 @@ GNOME and Plasma usually let their own verified session manager handle ordinary 
 | --- | --- |
 | `clean` | Owned processes exited and systemd confirms a successful result for the invocation |
 | `failed` | Systemd confirms a non-zero exit or unexpected signal |
-| `exited` | Owned processes exited, but a reliable exit code was unavailable |
+| `exited` | Owned processes exited. A reliable exit code was unavailable |
 | `forced` | RSDM had to escalate to make the app exit |
 | `cancelled` | Preparation was cancelled while the session could continue |
 | `unknown` | RSDM could not verify the outcome |
