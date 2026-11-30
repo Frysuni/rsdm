@@ -179,6 +179,20 @@ async fn automatic_term_reaches_the_owned_group_without_relying_on_main_pid() {
 }
 
 #[tokio::test]
+async fn an_expired_graceful_budget_does_not_send_automatic_term() {
+    let control = Arc::new(ShutdownControl::default());
+    *control.xsmp_units.lock().unwrap() = Some(Vec::new());
+    let mut fixture = Fixture::new(control.clone(), Snapshot::Observe).await;
+    let mut app = fixture.save_app();
+    app.policy.method = ShutdownMethod::Auto;
+    app.deadline_usec = Some(crate::processes::monotonic_usec().unwrap());
+    fixture.runtime.save_app(&app).unwrap();
+    request_quit(&fixture.manager, &fixture.runtime, &app, &control).await.unwrap();
+    assert!(fixture.runtime.app(&app.unit).unwrap().dispatch.is_none());
+    assert!(fixture.child.try_wait().unwrap().is_none());
+}
+
+#[tokio::test]
 async fn force_can_signal_after_cancellation_during_pid_verification() {
     let control = Arc::new(ShutdownControl::default());
     control.noncancelable.store(true, Ordering::SeqCst);

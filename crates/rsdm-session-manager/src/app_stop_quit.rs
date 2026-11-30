@@ -30,15 +30,32 @@ pub(super) async fn request_quit(manager: &UserManager, runtime: &Runtime, app: 
             return Err(SessionError::State("this application has no XSMP connection".into()));
         }
     }
-    if app.policy.method == ShutdownMethod::Auto && !control.cancelled()
-        && (crate::app_dbus_quit::request(manager, runtime, app, control).await?
-            || crate::window_close::request(manager, runtime, app, control).await?
-            || crate::x11_close::request(manager, runtime, app, control).await?)
-    {
+    if app.policy.method == ShutdownMethod::Auto {
+        if let Some(app_deadline) = app.deadline_usec {
+            let remaining = Duration::from_micros(app_deadline.saturating_sub(crate::processes::monotonic_usec()?));
+            if !remaining.is_zero()
+                && let Ok(result) = tokio::time::timeout(remaining, request_auto(manager, runtime, app, control)).await
+            {
+                result?;
+            }
+        } else {
+            request_auto(manager, runtime, app, control).await?;
+        }
         return Ok(None);
     }
     request_term(manager, runtime, app, control).await?;
     Ok(None)
+}
+
+async fn request_auto(manager: &UserManager, runtime: &Runtime, app: &AppRecord, control: &ShutdownControl) -> Result<(), SessionError> {
+    if control.cancelled() { return Ok(()); }
+    if crate::app_dbus_quit::request(manager, runtime, app, control).await?
+        || crate::window_close::request(manager, runtime, app, control).await?
+        || crate::x11_close::request(manager, runtime, app, control).await?
+    {
+        return Ok(());
+    }
+    request_term(manager, runtime, app, control).await
 }
 
 async fn request_command(manager: &UserManager, runtime: &Runtime, app: &AppRecord, control: &ShutdownControl) -> Result<Option<String>, SessionError> {
