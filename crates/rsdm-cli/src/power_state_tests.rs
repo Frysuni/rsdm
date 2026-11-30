@@ -53,6 +53,19 @@ fn forced_preparation_is_visible_and_keeps_the_original_wait() {
 }
 
 #[test]
+fn exit_without_a_confirmed_success_finishes_the_wait_and_keeps_the_result() {
+    for result in ["failed", "exited"] {
+        let mut progress = Progress::new();
+        progress.initialize(details(Vec::new()));
+        progress.session(details(vec![preparation("current", result)]));
+        let app = &progress.apps["editor.service"];
+        assert!(app.finished());
+        assert_eq!(app.state, result);
+        assert!(app.ended.is_some());
+    }
+}
+
+#[test]
 fn job_ids_and_departures_are_tracked_without_equating_departure_with_success() {
     let mut progress = Progress::new();
     let job = Job { id: 1, unit: "slow.service".into(), kind: "stop".into(), state: "running".into() };

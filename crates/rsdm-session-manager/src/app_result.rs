@@ -6,7 +6,7 @@ use crate::{SessionError, deadline::Deadline, runtime::{AppRecord, Runtime, bloc
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Outcome { Clean, Forced, Cancelled, Unknown }
+pub(super) enum Outcome { Clean, Failed, Exited, Forced, Cancelled, Unknown }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -101,9 +101,8 @@ pub(super) async fn finish(runtime: &Runtime, prepared: &AppRecord, transaction_
         let Some(preparation) = &mut app.preparation else { return Ok(Outcome::Unknown); };
         if preparation.transaction_id != transaction_id { return Ok(Outcome::Unknown); }
         let outcome = match outcome {
-            Outcome::Clean if preparation.escalated => Outcome::Forced,
-            Outcome::Clean if preparation.uncertain_escalation() => Outcome::Unknown,
-            Outcome::Clean if app.invocation_id.is_empty() => Outcome::Unknown,
+            Outcome::Clean | Outcome::Exited if preparation.escalated => Outcome::Forced,
+            Outcome::Clean | Outcome::Exited if preparation.uncertain_escalation() || app.invocation_id.is_empty() => Outcome::Unknown,
             other => other,
         };
         preparation.outcome = outcome;

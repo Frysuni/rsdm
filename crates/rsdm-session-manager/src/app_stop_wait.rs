@@ -9,6 +9,20 @@ use crate::{
     processes::{app_processes, monotonic_usec, signal_app_tracked}, runtime::{AppRecord, Runtime},
 };
 
+pub(super) async fn observe_result(manager: &UserManager, app: &AppRecord, outcome: AppOutcome) -> AppOutcome {
+    if outcome != AppOutcome::Clean { return outcome; }
+    match manager.request(async {
+        crate::session_exit::application(&manager.connection(), &app.unit, &app.invocation_id).await
+    }).await {
+        Ok(AppOutcome::Clean) if app.migrated_scope.is_some() => AppOutcome::Exited,
+        Ok(outcome) => outcome,
+        Err(error) => {
+            tracing::debug!(unit = app.unit, %error, "application exit status unavailable");
+            AppOutcome::Exited
+        }
+    }
+}
+
 pub(super) async fn await_exit(
     manager: &UserManager, runtime: &Runtime, app: &AppRecord, control: &ShutdownControl,
 ) -> Result<AppOutcome, SessionError> {

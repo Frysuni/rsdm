@@ -123,7 +123,7 @@ impl Progress {
 }
 
 impl App {
-    pub fn finished(&self) -> bool { matches!(self.state.as_str(), "clean" | "forced") }
+    pub fn finished(&self) -> bool { matches!(self.state.as_str(), "clean" | "failed" | "exited" | "forced") }
 }
 
 #[cfg(test)]

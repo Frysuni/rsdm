@@ -57,7 +57,7 @@ pub(super) fn preparation(app: &AppRecord) -> Option<PreparationStatus> {
     let prepared = app.preparation.as_ref()?;
     let escalated = prepared.escalated;
     let outcome = match prepared.outcome {
-        Outcome::Clean | Outcome::Forced if !escalated && prepared.uncertain_escalation() => Outcome::Unknown,
+        Outcome::Clean | Outcome::Exited | Outcome::Forced if !escalated && prepared.uncertain_escalation() => Outcome::Unknown,
         outcome => outcome,
     };
     let dispatch = app.dispatch.as_ref().filter(|dispatch| dispatch.invocation_id == app.invocation_id);
@@ -74,7 +74,10 @@ pub(super) fn preparation(app: &AppRecord) -> Option<PreparationStatus> {
                 State::Intent => "intent", State::Sent => "sent", State::NotSent => "not_sent", State::Cancelled => "cancelled",
             }
         }).into(),
-        result: match outcome { Outcome::Clean => "clean", Outcome::Forced => "forced", Outcome::Cancelled => "cancelled", Outcome::Unknown => "unknown" }.into(),
+        result: match outcome {
+            Outcome::Clean => "clean", Outcome::Failed => "failed", Outcome::Exited => "exited",
+            Outcome::Forced => "forced", Outcome::Cancelled => "cancelled", Outcome::Unknown => "unknown",
+        }.into(),
         escalated,
     })
 }

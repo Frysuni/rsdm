@@ -113,6 +113,7 @@ pub(super) async fn prepare_app(
     let prepared = begin_preparation(&phase_manager, runtime, unit, control).await;
     let (app, quit_unit) = match prepared {
         Ok(Preparation::Finished(app, outcome)) => {
+            let outcome = wait::observe_result(&phase_manager, &app, outcome).await;
             return crate::app_result::finish(runtime, &app, control.transaction_id.as_deref(), outcome, &control.hard_deadline).await;
         }
         Ok(Preparation::Waiting(app, quit_unit)) => (app, quit_unit),
@@ -138,7 +139,7 @@ pub(super) async fn prepare_app(
     if matches!(result, Ok(AppOutcome::Cancelled)) {
         reset_preparation(runtime, &app, &control.hard_deadline).await?;
     }
-    let outcome = result?;
+    let outcome = wait::observe_result(&phase_manager, &app, result?).await;
     crate::app_result::finish(runtime, &app, control.transaction_id.as_deref(), outcome, &control.hard_deadline).await
 }
 

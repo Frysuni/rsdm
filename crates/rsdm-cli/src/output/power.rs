@@ -11,7 +11,7 @@ use ratatui::{
 
 use crate::power_state::Progress;
 
-use super::{ACCENT, BORDER, MUTED, Report, SECONDARY, SUCCESS, WARNING, safe_text, state_color};
+use super::{ACCENT, BORDER, ERROR, MUTED, Report, SECONDARY, SUCCESS, WARNING, safe_text, state_color};
 
 pub(crate) struct PowerScreen {
     terminal: Terminal<CrosstermBackend<Stdout>>,
@@ -137,8 +137,12 @@ fn application_rows(progress: &Progress, rows: &mut Vec<Line<'static>>) {
     let mut apps: Vec<_> = progress.apps.iter().collect();
     apps.sort_by_key(|(_, app)| (app.ended.is_some(), app.waiting.is_none(), app.waiting));
     for (unit, app) in apps {
-        let symbol = if app.finished() { "✓" } else { spinner(progress) };
-        let color = if app.state == "clean" { SUCCESS } else if app.state == "forced" { WARNING } else { state_color(&app.state) };
+        let (symbol, color) = match app.state.as_str() {
+            "clean" => ("✓", SUCCESS),
+            "failed" => ("×", ERROR),
+            "exited" | "forced" => ("·", WARNING),
+            _ => (spinner(progress), state_color(&app.state)),
+        };
         let until = app.ended.unwrap_or_else(Instant::now);
         let elapsed = app.waiting.map_or(0, |since| until.duration_since(since).as_secs());
         let methods = if app.methods_used.is_empty() { format!("policy {}", app.method) } else { app.methods_used.join(" → ") };

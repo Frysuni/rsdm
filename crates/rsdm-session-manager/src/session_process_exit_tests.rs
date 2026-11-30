@@ -137,6 +137,28 @@ async fn clean_native_exit_remains_successful() {
 }
 
 #[tokio::test]
+async fn an_application_core_dump_is_reported_while_the_unit_is_stopping() {
+    let fixture = Fixture::new("core-dump", libc::CLD_DUMPED, libc::SIGABRT).await;
+    let outcome = crate::session_exit::application(&fixture.manager.connection(), "app.service", &[1; 16]).await;
+    assert_eq!(outcome.unwrap(), crate::app_result::Outcome::Failed);
+}
+
+#[tokio::test]
+async fn an_empty_application_without_a_main_exit_status_is_unconfirmed() {
+    let fixture = Fixture::new("success", 0, 0).await;
+    let outcome = crate::session_exit::application(&fixture.manager.connection(), "app.service", &[1; 16]).await;
+    assert_eq!(outcome.unwrap(), crate::app_result::Outcome::Exited);
+}
+
+#[tokio::test]
+async fn a_restarted_application_cannot_supply_its_predecessors_result() {
+    let fixture = Fixture::new("core-dump", libc::CLD_DUMPED, libc::SIGABRT).await;
+    fixture.state.replace_on_status.store(true, Ordering::SeqCst);
+    let outcome = crate::session_exit::application(&fixture.manager.connection(), "app.service", &[1; 16]).await;
+    assert!(outcome.is_err());
+}
+
+#[tokio::test]
 async fn native_compositor_is_referenced_only_once_while_its_status_is_observed() {
     let fixture = Fixture::new("success", libc::CLD_EXITED, 0).await;
     let mut process = fixture.process(ProviderKind::Niri).await;
