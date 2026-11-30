@@ -10,7 +10,8 @@ in import ./graceful-vm.nix {
         command = session + socket + "swaymsg -t get_tree -r | grep -F " + shlex.quote(title)
         machine.wait_until_succeeds(command)
 
-    machine.succeed(session + "${app} foreign >/tmp/foreign.log 2>&1 &")
+    display = shlex.quote(values["WAYLAND_DISPLAY"])
+    machine.succeed(user + "systemd-run --user --unit=rsdm-foreign-window --setenv=GSK_RENDERER=cairo --setenv=WAYLAND_DISPLAY=" + display + " ${app} foreign")
     wait_for_window("foreign 1")
 
     with subtest("the child's window and process finish before its launcher"):
