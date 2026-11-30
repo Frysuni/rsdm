@@ -17,7 +17,14 @@ pub(super) async fn discover(manager: &UserManager, runtime: &Runtime, apps: &mu
     let Ok(candidates) = candidates else { return Ok(()); };
     for app in candidates {
         if control.cancelled() { break; }
-        if apps.iter().any(|registered| registered.unit == app.unit) { continue; }
+        if let Some(index) = apps.iter().position(|registered| registered.unit == app.unit) {
+            if apps[index].invocation_id == app.invocation_id { continue; }
+            if let Err(error) = crate::apps::finish(manager, runtime, &apps[index]).await {
+                tracing::debug!(unit = app.unit, %error, "could not retire an earlier independent application invocation");
+                continue;
+            }
+            apps.remove(index);
+        }
         if let Err(error) = manager.retain(&app.unit, &app.invocation_id).await {
             tracing::debug!(unit = app.unit, %error, "could not hold adopted application");
             let _ = manager.unref(&app.unit).await;

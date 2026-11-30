@@ -89,6 +89,25 @@ impl Drop for Fixture {
     fn drop(&mut self) { let _ = fs::remove_dir_all(&self.runtime.path); }
 }
 
+#[tokio::test]
+async fn an_independent_service_replaced_during_preparation_does_not_cancel_logout() {
+    let fixture = Fixture::new().await;
+    let mut app = fixture.app.clone();
+    app.unit = "app-org.example.Editor.service".into();
+    app.invocation_id = vec![2; 16];
+    app.original_process = Some(crate::app_origin::OriginalProcess { pid: 42, pidfd_id: 7 });
+    fixture.runtime.save_app(&app).unwrap();
+
+    let control = Arc::new(ShutdownControl::default());
+    let result = prepare_apps(&fixture.manager, &fixture.runtime, vec![app.clone()], control.clone()).await.unwrap();
+    assert!(result.is_empty());
+    assert!(!control.cancelled());
+    assert_eq!(fixture.queries.load(Ordering::SeqCst), 0);
+    let saved = fixture.runtime.app(&app.unit).unwrap();
+    assert_eq!(saved.preparation.unwrap().outcome, AppOutcome::Unknown);
+    assert!(saved.dispatch.is_none());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn waiting_for_an_app_does_not_hold_its_record_lease() {
     let fixture = Fixture::new().await;

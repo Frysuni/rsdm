@@ -60,7 +60,13 @@ pub(super) async fn prepare_apps(
         let runtime = runtime.clone();
         let control = control.clone();
         workers.spawn(async move {
-            let result = prepare_app(&manager, &runtime, &app.unit, &control).await;
+            let result = match prepare_app(&manager, &runtime, &app.unit, &control).await {
+                Err(error) if app.adopted() => {
+                    tracing::debug!(unit = app.unit, %error, "independent application is no longer available for preparation");
+                    Ok(AppOutcome::Unknown)
+                }
+                other => other,
+            };
             (app.unit, result)
         });
     }
@@ -91,9 +97,8 @@ async fn begin_batch(manager: &UserManager, runtime: &Runtime, apps: &[AppRecord
     for app in apps {
         crate::app_result::begin(runtime, app, control.transaction_id.as_deref(), &phase_manager.deadline).await?;
     }
-    let selected = prepare_xsmp(
-        &phase_manager, runtime, &apps.iter().map(|app| app.unit.clone()).collect::<Vec<_>>(), control,
-    ).await?;
+    let registered: Vec<_> = apps.iter().filter(|app| !app.adopted()).map(|app| app.unit.clone()).collect();
+    let selected = prepare_xsmp(&phase_manager, runtime, &registered, control).await?;
     // Keep one protocol selection for the batch. Reissuing Prepare from each
     // app worker could start a new save after the server already cancelled it.
     {
