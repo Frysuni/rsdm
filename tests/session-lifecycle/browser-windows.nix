@@ -139,17 +139,16 @@ in pkgs.testers.runNixOSTest {
                 path = directory + "/results/" + app["unit"] + ".toml"
                 machine.wait_for_file(path)
                 saved = tomllib.loads(machine.succeed("cat " + shlex.quote(path)))
+                expected_outcome = "exited" if saved.get("migrated_scope") else "clean"
+                assert saved["preparation"]["outcome"] == expected_outcome, saved
+                assert saved["dispatch"]["state"] == "sent", saved
+                assert not saved["preparation"]["escalated"], saved
                 if backend == "wayland":
                     if saved["dispatch"]["method"] != "window_close":
                         print(machine.succeed("journalctl --no-pager _UID=1000 -n 100"))
                     assert saved["dispatch"]["method"] == "window_close", saved
-                    assert saved["dispatch"]["state"] == "sent", saved
-                    assert saved["preparation"]["outcome"] == "clean", saved
-                    assert not saved["preparation"]["escalated"], saved
                 else:
-                    assert saved["dispatch"]["method"] in ["term", "xsmp"], saved
-                    assert saved["preparation"]["outcome"] == "clean", saved
-                    assert not saved["preparation"]["escalated"], saved
+                    assert saved["dispatch"]["method"] in ["x11_close", "xsmp"], saved
                     assert not saved.get("window_close_sent", False), saved
                 machine.fail(user + "systemctl --user is-active --quiet " + app["unit"])
                 machine.succeed("test ! -d " + shlex.quote("/sys/fs/cgroup" + app_group))

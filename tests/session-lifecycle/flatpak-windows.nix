@@ -102,7 +102,7 @@ in pkgs.testers.runNixOSTest {
                 machine.succeed(user + "systemctl --user stop " + app["unit"])
                 machine.wait_for_file(directory + "/results/" + app["unit"] + ".toml")
                 saved = tomllib.loads(machine.succeed("cat " + directory + "/results/" + app["unit"] + ".toml"))
-                assert saved["preparation"]["outcome"] == "clean", saved
+                assert saved["preparation"]["outcome"] == "exited", saved
                 machine.fail(user + "systemctl --user is-active --quiet " + scope)
             assert saved["dispatch"]["method"] == "window_close", saved
             assert saved["dispatch"]["state"] == "sent", saved

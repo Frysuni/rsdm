@@ -107,7 +107,7 @@ in pkgs.testers.runNixOSTest {
     saved = tomllib.loads(machine.succeed("cat " + shlex.quote(path)))
     assert saved["migrated_scope"]["unit"] == scope, saved
     assert saved["dispatch"]["method"] == "term", saved
-    assert saved["preparation"]["outcome"] == "clean", saved
+    assert saved["preparation"]["outcome"] == "exited", saved
     assert not saved["preparation"]["escalated"], saved
     machine.wait_until_succeeds(user + "systemctl --user show " + scope + " -p ActiveState --value | grep '^inactive$'")
     assert machine.succeed(user + "systemctl --user show " + compositor + " -p MainPID -p InvocationID") == before
@@ -140,7 +140,7 @@ in pkgs.testers.runNixOSTest {
     path = directory + "/results/" + app["unit"] + ".toml"
     machine.wait_for_file(path)
     saved = tomllib.loads(machine.succeed("cat " + shlex.quote(path)))
-    assert saved["preparation"]["outcome"] == "clean", saved
+    assert saved["preparation"]["outcome"] == "exited", saved
     assert not saved["preparation"]["escalated"], saved
     machine.wait_until_succeeds(user + "systemctl --user show " + scope + " -p ActiveState --value | grep '^inactive$'")
     assert machine.succeed(user + "systemctl --user show " + compositor + " -p MainPID -p InvocationID") == before
