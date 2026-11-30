@@ -20,7 +20,10 @@ in pkgs.testers.runNixOSTest {
     users.groups.alice = {};
     services.getty.autologinUser = "alice";
     environment.systemPackages = [ rsdm pkgs.kdePackages.kwin pkgs.xwayland pkgs.xprop ];
-    environment.etc."rsdm.toml".text = "";
+    environment.etc."rsdm.toml".text = ''
+      [logging]
+      level = "debug"
+    '';
     environment.etc."xdg/menus/applications.menu".text = ''
       <!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN" "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
       <Menu><Name>Applications</Name><DefaultAppDirs/><Include><All/></Include></Menu>
@@ -77,6 +80,8 @@ in pkgs.testers.runNixOSTest {
                 pid = machine.succeed(user + "systemctl --user show " + app["unit"] + " -p MainPID --value").strip()
                 machine.succeed(session + "xprop -name '" + foreign + " 1' -f _NET_WM_PID 32c -set _NET_WM_PID " + pid)
             machine.fail(session + "rsdm session stop")
+            if machine.execute("test -e /run/user/1000/" + label + "-closes")[0] != 0:
+                print(machine.succeed("cat /tmp/rsdm-kwin.log " + directory + "/apps/" + app["unit"] + ".toml"))
             assert machine.succeed("cat /run/user/1000/" + label + "-closes").splitlines() == ["close"]
             assert machine.succeed("cat /run/user/1000/" + label + "-windows").strip() == "3"
             assert machine.succeed("cat /run/user/1000/" + foreign + "-windows").strip() == "2"

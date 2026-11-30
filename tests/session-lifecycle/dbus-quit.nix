@@ -47,7 +47,7 @@ in import ./graceful-vm.nix {
         assert not saved["preparation"]["escalated"], saved
         machine.succeed(user + "systemctl --user is-active --quiet app-org.rsdm.Test.foreign.service")
         machine.fail("test -e " + runtime + "dbus-foreign-quit")
-        machine.succeed(user + "systemctl --user is-active --quiet " + restarting)
+        machine.fail("test -e " + directory + "/results/" + restarting + ".toml")
         machine.fail("test -e " + runtime + "dbus-restarting-quit")
   '';
 }
