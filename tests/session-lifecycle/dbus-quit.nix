@@ -4,6 +4,11 @@ let
   app = pkgs.runCommandCC "test-dbus-quit-app" { nativeBuildInputs = [ pkgs.pkg-config ]; buildInputs = [ pkgs.gtk4 ]; } ''
     cc -Wall -Wextra -Werror ${./dbus-quit-app.c} -o "$out" $(pkg-config --cflags --libs gtk4)
   '';
+  blocker = pkgs.writeShellScript "test-logout-blocker" ''
+    trap "" TERM
+    touch "$XDG_RUNTIME_DIR/logout-blocker-ready"
+    exec sleep infinity
+  '';
 in import ./graceful-vm.nix {
   inherit pkgs rsdm;
   name = "rsdm-session-dbus-quit";
@@ -40,6 +45,22 @@ in import ./graceful-vm.nix {
         machine.wait_for_file(runtime + "dbus-restarting-ready")
         for title in ["visible", "restarting"]:
             machine.wait_until_succeeds(session + socket + "swaymsg -t get_tree -r | grep 'name.*" + title + "'")
+
+        with subtest("a second login prevents adoption even when the window belongs to this compositor"):
+            user_logins = "for id in $(loginctl show-user alice -p Sessions --value); do loginctl show-session \"$id\" -p Class --value; done | grep -cx user"
+            machine.succeed("systemd-run --unit=rsdm-other-login --uid=alice --property=PAMName=login --setenv=XDG_SESSION_CLASS=user --setenv=XDG_SESSION_TYPE=tty sleep infinity")
+            machine.wait_until_succeeds(user_logins + " | grep -qx 2")
+            machine.succeed(session + "rsdm app --shutdown-method term --shutdown-timeout 1 --on-timeout cancel -- ${blocker}")
+            machine.wait_for_file(runtime + "logout-blocker-ready")
+            registered = tomllib.loads(machine.succeed("cat " + directory + "/apps/*.toml"))
+            machine.fail(session + "rsdm session stop")
+            machine.fail("test -e " + runtime + "dbus-visible-quit")
+            machine.succeed(user + "systemctl --user is-active --quiet " + visible)
+            machine.succeed("systemctl stop rsdm-other-login")
+            machine.wait_until_succeeds(user_logins + " | grep -qx 1")
+            machine.succeed(user + "systemctl --user kill --signal=KILL " + registered["unit"])
+            machine.wait_until_fails("test -e " + directory + "/apps/" + registered["unit"] + ".toml")
+
         machine.succeed("timeout 8s " + session + "rsdm session stop")
         machine.succeed("test -e " + runtime + "dbus-visible-quit")
         saved = result_for({"unit": visible})
