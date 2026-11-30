@@ -52,7 +52,80 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      DOCS_URL: https://frysuni.github.io/rsdm/
     steps:
+      - name: Save previously published sitemap
+        if: github.event_name == 'push' && github.run_attempt == 1
+        continue-on-error: true
+        run: |
+          if curl --fail --silent --max-time 15 "${DOCS_URL}indexnow.txt" > /dev/null; then
+            curl --fail --silent --show-error --max-time 15 "${DOCS_URL}sitemap.xml" \
+              -o "$RUNNER_TEMP/indexnow-previous.download"
+            mv "$RUNNER_TEMP/indexnow-previous.download" "$RUNNER_TEMP/indexnow-previous.xml"
+          fi
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+      - name: Notify IndexNow
+        run: |
+          cache_bust="?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 15 \
+            "${DOCS_URL}indexnow.txt${cache_bust}" -o "$RUNNER_TEMP/indexnow-key.txt"
+          curl --fail --silent --show-error --retry 3 --max-time 15 \
+            "${DOCS_URL}sitemap.xml${cache_bust}" -o "$RUNNER_TEMP/indexnow-current.xml"
+
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from urllib.request import Request, urlopen
+          import xml.etree.ElementTree as ET
+
+          def sitemap(path):
+              ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+              entries = ET.parse(path).findall("s:url", ns)
+              return {
+                  entry.findtext("s:loc", namespaces=ns):
+                  entry.findtext("s:lastmod", namespaces=ns)
+                  for entry in entries
+              }
+
+          site = os.environ["DOCS_URL"]
+          temp = Path(os.environ["RUNNER_TEMP"])
+          key = (temp / "indexnow-key.txt").read_text().strip()
+          if not re.fullmatch(r"[a-f0-9]{32}", key):
+              raise SystemExit("Invalid IndexNow key file")
+
+          current = sitemap(temp / "indexnow-current.xml")
+          previous_file = temp / "indexnow-previous.xml"
+          previous = sitemap(previous_file) if previous_file.exists() else {}
+          if not current or any(not url or not url.startswith(site) for url in current | previous):
+              raise SystemExit("Invalid URL list in the documentation sitemap")
+
+          urls = sorted(
+              {url for url in current if url not in previous or current[url] != previous[url]}
+              | (previous.keys() - current.keys())
+          )
+          if not urls:
+              print("No changed URLs to submit to IndexNow")
+              raise SystemExit(0)
+
+          payload = {
+              "host": urlsplit(site).hostname,
+              "key": key,
+              "keyLocation": site + "indexnow.txt",
+              "urlList": urls,
+          }
+          request = Request(
+              "https://api.indexnow.org/indexnow",
+              data=json.dumps(payload).encode(),
+              headers={"Content-Type": "application/json; charset=utf-8"},
+          )
+          with urlopen(request, timeout=30) as response:
+              if response.status not in (200, 202):
+                  raise SystemExit(f"Unexpected IndexNow response: HTTP {response.status}")
+              print(f"IndexNow received {len(urls)} URLs (HTTP {response.status})")
+          PY
