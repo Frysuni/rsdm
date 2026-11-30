@@ -51,6 +51,7 @@ in pkgs.testers.runNixOSTest {
     directory = runtime + "rsdm/sessions/" + environment["RSDM_SESSION_GENERATION"]
     record = tomllib.loads(machine.succeed("cat " + directory + "/session.toml"))
     display = shlex.quote(environment["DISPLAY"])
+    session += "DISPLAY=" + display + " "
     socket = "NIRI_SOCKET=" + shlex.quote(environment["NIRI_SOCKET"]) + " "
     niri = session + socket + "niri msg --json windows"
     assert dict(record["exported_environment"])["DISPLAY"] == environment["DISPLAY"]

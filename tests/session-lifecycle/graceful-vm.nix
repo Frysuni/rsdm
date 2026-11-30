@@ -42,7 +42,7 @@ in pkgs.testers.runNixOSTest {
     values = dict(line.split("=", 1) for line in machine.succeed(user + "systemctl --user show-environment").splitlines())
     runtime = "/run/user/1000/"
     directory = runtime + "rsdm/sessions/" + values["RSDM_SESSION_GENERATION"]
-    session += "GSK_RENDERER=cairo "
+    session += "WAYLAND_DISPLAY=" + shlex.quote(values["WAYLAND_DISPLAY"]) + " GSK_RENDERER=cairo "
     socket = "SWAYSOCK=" + shlex.quote(values["SWAYSOCK"]) + " "
 
     def result_for(app):
