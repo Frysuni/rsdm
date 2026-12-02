@@ -1,7 +1,8 @@
 import { h, onMounted } from 'vue'
-import { useData, withBase } from 'vitepress'
+import { useData, useRouter, withBase } from 'vitepress'
 import DefaultTheme from 'vitepress/theme'
 import { preferredLanguage } from './language'
+import { preserveMetricaReferrer, startMetrica } from './metrica'
 import './style.css'
 
 const languageKey = 'rsdm-wiki-language'
@@ -25,6 +26,7 @@ export default {
   },
   setup() {
     const { site, page } = useData()
+    const router = useRouter()
 
     onMounted(() => {
       let stored: string | null = null
@@ -52,10 +54,15 @@ export default {
       const base = site.value.base
       const { pathname, search, hash } = location
       const path = pathname.slice(base.length)
-      if (!pathname.startsWith(base) || path === 'ru' || path.startsWith('ru/') || page.value.isNotFound) return
-      if (preferredLanguage(navigator.languages, stored) === 'ru') {
-        location.replace(`${base}ru/${path}${search}${hash}`)
+      if (!pathname.startsWith(base) || page.value.isNotFound) return
+      if (path !== 'ru' && !path.startsWith('ru/') && preferredLanguage(navigator.languages, stored) === 'ru') {
+        const destination = `${base}ru/${path}${search}${hash}`
+        preserveMetricaReferrer(destination)
+        location.replace(destination)
+        return
       }
+
+      startMetrica(router)
     })
   },
 }
