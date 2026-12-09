@@ -101,6 +101,7 @@ show_hostname = true # optional | bool | default: true | values: true, false
 password_mode = "hidden" # optional | string | default: "hidden" | values: hidden, asterisks
 # Greeter menu changes last only for the current instance.
 menu = true # optional | bool | default: true | values: true, false
+show_hints = true # optional | bool | default: true | values: true, false | initial state of the bottom key hints; F3 toggles them at runtime, even with menu = false
 # These wallpaper fields are accepted here because both fronts share the same
 # design schema, but the TTY Greeter ignores them.
 # wallpaper = "/etc/rsdm-wallpaper.png" # optional | string or unset | default: unset | values: absolute PNG or JPEG paths
@@ -135,6 +136,7 @@ show_hostname = true # optional | bool | default: true | values: true, false
 password_mode = "hidden" # optional | string | default: "hidden" | values: hidden, asterisks
 # Lock menu changes apply live; Save settings writes personal visual preferences.
 menu = true # optional | bool | default: true | values: true, false
+show_hints = true # optional | bool | default: true | values: true, false | initial state of the bottom key hints; F3 toggles them at runtime, even with menu = false
 # Wallpaper is a base layer under the optional animated background.
 # wallpaper = "/etc/rsdm-wallpaper.png" # optional | string or unset | default: unset | values: absolute PNG or JPEG paths
 wallpaper_dim = 6 # optional | integer | default: 6 | values: 0 (black)..10 (unchanged)

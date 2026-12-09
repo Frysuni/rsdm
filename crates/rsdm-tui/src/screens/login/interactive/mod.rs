@@ -119,7 +119,7 @@ fn run_prompt(
     let mut terminal = Terminal::new(backend)?;
     let mut form = FormState::new(&model);
     let mut design = Design::from_config(&model.config.dm.design);
-    let mut menu = Menu::new();
+    let mut menu = Menu::new().with_hints(model.config.dm.design.show_hints);
     let menu_enabled = model.config.dm.design.menu;
     let mut animation_frame: u64 = 0;
     let mut status: Option<Status> = None;
@@ -159,6 +159,11 @@ fn run_prompt(
                     if let Some(mk) = menu_key(key) {
                         menu.handle_key(mk, &mut design);
                     }
+                    continue;
+                }
+                // With a confirmation armed, F3 just cancels it like any other key.
+                if key.code == KeyCode::F(3) && form.pending.is_none() {
+                    menu.toggle_hints();
                     continue;
                 }
                 if menu_enabled && key.code == KeyCode::F(1) {

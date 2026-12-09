@@ -37,6 +37,10 @@ pub struct DesignConfig {
     /// Changes apply live. Lock offers an explicit Save settings action;
     /// Greeter changes remain in memory.
     pub menu: bool,
+    /// Whether the bottom key-hint bar is shown when the front starts. F3
+    /// toggles it at runtime (even with `menu = false`); the F1 menu offers the
+    /// same toggle. Confirmation prompts always show their own hint.
+    pub show_hints: bool,
     /// Locker only: optional background image (PNG/JPEG, absolute path). The base
     /// layer of the lock screen; an animated background draws over it. The
     /// greeter ignores it.
@@ -65,6 +69,7 @@ impl Default for DesignConfig {
             show_hostname: true,
             password_mode: PasswordRendering::Hidden,
             menu: true,
+            show_hints: true,
             wallpaper: None,
             wallpaper_dim: 6,
             background_opacity: 8,

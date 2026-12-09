@@ -129,7 +129,7 @@ struct App {
 pub fn run(config: &AppConfig, config_path: &Path, readiness: Option<std::os::unix::net::UnixStream>) -> Result<()> {
     rsdm_infra::unix::install_emergency_unlock_handler();
     let context = build_context(config, config_path)?;
-    let mut menu = Menu::new();
+    let mut menu = Menu::new().with_hints(config.lock.design.show_hints);
     menu.show_wallpaper_controls(context.wallpaper.is_some());
     menu.enable_lock_controls(LockMenuSettings {
         size: config.lock.size,

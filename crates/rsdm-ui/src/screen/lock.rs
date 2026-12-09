@@ -70,6 +70,9 @@ pub(super) fn draw_footer_lock(
         key("F1"),
         hint(" Menu"),
         sep(),
+        key("F3"),
+        hint(" Hide hints"),
+        sep(),
         key("Esc"),
         hint(" Clear"),
     ];

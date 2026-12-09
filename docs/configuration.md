@@ -111,6 +111,7 @@ Both `dm.design` and `lock.design` have independent defaults. NixOS uses the sam
 | `show_hostname` | `true` | `showHostname` |
 | `password_mode` | `"hidden"` | `passwordMode` (default asterisks) |
 | `menu` | `true` | `menu` |
+| `show_hints` | `true` | `showHints` |
 
 ::: details All appearance choices
 | Setting | Values |
