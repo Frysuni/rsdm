@@ -1616,7 +1616,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "rsdm"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1640,7 +1640,7 @@ dependencies = [
 
 [[package]]
 name = "rsdm-core"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1649,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "rsdm-idle"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -1662,7 +1662,7 @@ dependencies = [
 
 [[package]]
 name = "rsdm-infra"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "camino",
  "libc",
@@ -1681,7 +1681,7 @@ dependencies = [
 
 [[package]]
 name = "rsdm-lock"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "font8x8",
@@ -1703,7 +1703,7 @@ dependencies = [
 
 [[package]]
 name = "rsdm-session-manager"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "libc",
  "pkg-config",
@@ -1723,7 +1723,7 @@ dependencies = [
 
 [[package]]
 name = "rsdm-system"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "libc",
  "thiserror 2.0.21",
@@ -1735,7 +1735,7 @@ dependencies = [
 
 [[package]]
 name = "rsdm-tui"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "crossterm",
  "libc",
@@ -1750,7 +1750,7 @@ dependencies = [
 
 [[package]]
 name = "rsdm-ui"
-version = "2.5.0"
+version = "3.0.0"
 dependencies = [
  "figrs",
  "rsdm-core",
