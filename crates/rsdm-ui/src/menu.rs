@@ -79,6 +79,18 @@ impl Menu {
         }
     }
 
+    /// Sets whether the key-hint bar starts visible (the F1 menu can toggle it).
+    pub fn with_hints(mut self, enabled: bool) -> Self {
+        self.hints_enabled = enabled;
+        self
+    }
+
+    /// Shows or hides the key-hint bar. Bound to F3 on both fronts, independent
+    /// of whether the F1 menu is enabled.
+    pub fn toggle_hints(&mut self) {
+        self.hints_enabled = !self.hints_enabled;
+    }
+
     pub fn show_wallpaper_controls(&mut self, enabled: bool) {
         self.wallpaper_controls = enabled;
     }
@@ -158,7 +170,7 @@ impl Menu {
             4 => self.open_submenu(MenuMode::TitleFonts, title_font_index(design)),
             5 => self.open_submenu(MenuMode::Speed, design.background_speed as usize),
             6 => {
-                self.hints_enabled = !self.hints_enabled;
+                self.toggle_hints();
                 MenuOutcome::Redraw
             }
             7 if self.wallpaper_controls => self.open_submenu(MenuMode::Dim, design.dim as usize),

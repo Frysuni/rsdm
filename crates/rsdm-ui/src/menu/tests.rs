@@ -165,3 +165,19 @@ fn save_row_requests_persistence_without_closing() {
     );
     assert!(menu.is_open());
 }
+
+#[test]
+fn menu_can_start_with_hints_hidden() {
+    assert!(Menu::new().hints_enabled());
+    assert!(!Menu::new().with_hints(false).hints_enabled());
+}
+
+#[test]
+fn toggle_hints_flips_the_state_without_opening_the_menu() {
+    let mut menu = Menu::new();
+    menu.toggle_hints();
+    assert!(!menu.hints_enabled());
+    assert!(!menu.is_open());
+    menu.toggle_hints();
+    assert!(menu.hints_enabled());
+}

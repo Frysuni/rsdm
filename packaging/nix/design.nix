@@ -137,6 +137,14 @@ let
           Lock can save supported personal visual overrides through Save settings.
         '';
       };
+      showHints = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Show the bottom key-hint bar at startup. F3 toggles it at runtime on
+          both fronts, independently of the F1 menu (also through F1 -> Hints).
+        '';
+      };
       showClock = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -193,6 +201,8 @@ let
       show_hostname = d.showHostname;
     }
     // lib.optionalAttrs (d.titleText != null) { title_text = d.titleText; }
+    # Emitted only when changed, so the default config stays valid for released binaries.
+    // lib.optionalAttrs (!d.showHints) { show_hints = false; }
     // lib.optionalAttrs (d ? wallpaper) {
       wallpaper_dim = d.wallpaperDim;
       background_opacity = d.backgroundOpacity;

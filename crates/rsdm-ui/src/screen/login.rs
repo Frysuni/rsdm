@@ -107,6 +107,9 @@ pub(super) fn draw_footer_login(
         sep(),
         key("F1"),
         hint(" Menu"),
+        sep(),
+        key("F3"),
+        hint(" Hide hints"),
     ];
     if scene.session_picker_enabled {
         primary.push(sep());

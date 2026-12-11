@@ -111,6 +111,7 @@ Timeout принимает 1–4294967 секунд. Пустой lock_command �
 | `show_hostname` | `true` | `showHostname` |
 | `password_mode` | `"hidden"` | `passwordMode` (по умолчанию asterisks) |
 | `menu` | `true` | `menu` |
+| `show_hints` | `true` | `showHints` |
 
 ::: details Все варианты оформления
 | Параметр | Значения |

@@ -116,6 +116,11 @@ impl KeyboardHandler for App {
             self.needs_redraw = true;
             return;
         }
+        if event.keysym == Keysym::F3 {
+            self.menu.toggle_hints();
+            self.needs_redraw = true;
+            return;
+        }
         if self.menu_enabled && event.keysym == Keysym::F1 {
             self.menu.open();
             self.needs_redraw = true;
