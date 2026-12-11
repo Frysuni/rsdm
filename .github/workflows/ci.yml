@@ -25,6 +25,8 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # Build dependencies come from Ubuntu, and the Microsoft feed can return 403.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libpam0g-dev libwayland-dev libxkbcommon-dev libsm-dev libice-dev pkg-config
@@ -46,6 +48,8 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # Build dependencies come from Ubuntu, and the Microsoft feed can return 403.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libpam0g-dev libwayland-dev libxkbcommon-dev libsm-dev libice-dev pkg-config
@@ -72,7 +76,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: DeterminateSystems/nix-installer-action@2559b44fed7d4fc978e8dd0e379661afb8b73590 # main
+      - uses: DeterminateSystems/nix-installer-action@420a879af347a08ffc8f16adc3d1c8a154d1b251 # main
       - uses: DeterminateSystems/magic-nix-cache-action@3ce808c4616337d56ef5ce6c762be0aff8eeb5d9 # main
         with:
           use-flakehub: disabled
