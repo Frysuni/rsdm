@@ -158,7 +158,6 @@ async fn recovery_reclaims_the_launcher_from_a_completed_observation() {
     let work = tokio::time::timeout(Duration::from_secs(8), fixture.coordinator.work.recv()).await.unwrap().unwrap();
     assert!(matches!(work, Work::Observed(_)));
     fixture.coordinator.events.send(work).unwrap();
-    fixture.coordinator.manager.deadline.set(monotonic_usec().unwrap() + 100_000);
 
     fixture.coordinator.recover().await;
     assert!(fixture.coordinator.process.is_some());
