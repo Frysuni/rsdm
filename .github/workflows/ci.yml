@@ -25,6 +25,8 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # Build dependencies come from Ubuntu, and the Microsoft feed can return 403.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libpam0g-dev libwayland-dev libxkbcommon-dev libsm-dev libice-dev pkg-config
@@ -46,6 +48,8 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # Build dependencies come from Ubuntu, and the Microsoft feed can return 403.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libpam0g-dev libwayland-dev libxkbcommon-dev libsm-dev libice-dev pkg-config
