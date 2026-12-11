@@ -77,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: DeterminateSystems/nix-installer-action@420a879af347a08ffc8f16adc3d1c8a154d1b251 # main
-      - uses: DeterminateSystems/magic-nix-cache-action@8941f279e15828abcd2fc8fbb7cd282ab00972a7 # main
+      - uses: DeterminateSystems/magic-nix-cache-action@3ce808c4616337d56ef5ce6c762be0aff8eeb5d9 # main
         with:
           use-flakehub: disabled
 
