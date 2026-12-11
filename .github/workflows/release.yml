@@ -135,7 +135,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: python3 packaging/nix/update-stable.py "$RELEASE_TAG" dist
 
-      - uses: DeterminateSystems/nix-installer-action@2559b44fed7d4fc978e8dd0e379661afb8b73590 # main
+      - uses: DeterminateSystems/nix-installer-action@420a879af347a08ffc8f16adc3d1c8a154d1b251 # main
 
       - name: Check flake and release package
         run: |
